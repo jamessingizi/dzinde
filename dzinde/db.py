@@ -345,6 +345,12 @@ def upgrade(con):
     con.executescript(SCHEMA)
     if not con.execute('SELECT 1 FROM FactTypeTable LIMIT 1').fetchone():
         seed(con)
+    # The Mac app files names in RootsMagic's (Unicode) order and marks the file; rebuild in ours and drop the
+    # mark, so it rebuilds in its order next time. Lookups through a mis-ordered index can miss rows.
+    if con.execute("SELECT 1 FROM ConfigTable WHERE RecType=1001 AND Title='Collation'").fetchone():
+        with tx(con):
+            con.execute('REINDEX RMNOCASE')
+            con.execute("DELETE FROM ConfigTable WHERE RecType=1001 AND Title='Collation'")
 
 
 def seed(con):

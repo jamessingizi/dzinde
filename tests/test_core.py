@@ -63,6 +63,14 @@ def test_sources_groups():
     assert m.person_groups(con, p) and m.person_groups(con, p)[0]['Name'] == 'Test'
 
 
+def test_rebuilds_indexes_the_mac_app_ordered():
+    con = fresh()
+    con.execute("INSERT INTO ConfigTable (RecType, Title, DataRec) VALUES (1001, 'Collation', 'unicode')")
+    db.upgrade(con)
+    assert not con.execute("SELECT 1 FROM ConfigTable WHERE Title='Collation'").fetchone()  # the Mac app rebuilds next time
+    assert con.execute('PRAGMA integrity_check').fetchone()[0] == 'ok'
+
+
 if __name__ == '__main__':
     for name, fn in list(globals().items()):
         if name.startswith('test_'):
