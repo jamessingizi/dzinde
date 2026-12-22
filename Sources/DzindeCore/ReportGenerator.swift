@@ -17,7 +17,7 @@ public enum ReportGenerator {
 
     public static func render(reportID: String, db: GenealogyDatabase, personID: Int?, generations: Int = 5, privatizeLiving: Bool = false, excludePrivate: Bool = false) throws -> String {
         guard excludePrivate else { return try render(reportID, db, personID, generations, privatizeLiving) }
-        let shown = try db.withoutPrivateRecords()
+        let shown = try db.withoutPrivateRecords(hidingLiving: privatizeLiving)
         defer { shown.close() }
         return try render(reportID, shown, personID, generations, privatizeLiving)
     }
@@ -465,7 +465,8 @@ extension GenealogyDatabase {
     /// The same file through a connection of its own, where private records don't exist: temporary views, which SQLite
     /// looks up before the file's tables, hide them and what belongs to them. The caller closes it. It's a separate
     /// connection because background exports use the app's own. Only for reading.
-    func withoutPrivateRecords() throws -> GenealogyDatabase {
+    /// `hidingLiving` also drops a couple's events when a hidden partner is living: once hidden, nothing later can tell they are.
+    func withoutPrivateRecords(hidingLiving: Bool = false) throws -> GenealogyDatabase {
         let db = try GenealogyDatabase.open(at: path)
         func open(_ table: String, _ alias: String = "t") throws -> String {
             try db.connection.tableColumns(table).contains("IsPrivate") ? "IFNULL(\(alias).IsPrivate, 0) = 0" : "1"
@@ -491,7 +492,11 @@ extension GenealogyDatabase {
             try view("NameTable", replacing: ["BirthYear": year("BirthYear", "1, 3, 7"), "DeathYear": year("DeathYear", "2, 4, 5")], where: unhidden("PersonTable", "PersonID", "t.OwnerID"))
             try view("FamilyTable")
             try view("ChildTable", where: unhidden("PersonTable", "PersonID", "t.ChildID"), unhidden("FamilyTable", "FamilyID", "t.FamilyID"))
-            try view("EventTable", where: "(t.OwnerType <> 0 OR \(unhidden("PersonTable", "PersonID", "t.OwnerID")))", "(t.OwnerType <> 1 OR \(unhidden("FamilyTable", "FamilyID", "t.OwnerID")))")
+            let hiddenLivingPartner = """
+                SELECT 1 FROM main.FamilyTable f JOIN main.PersonTable p ON p.PersonID IN (f.FatherID, f.MotherID)
+                WHERE f.FamilyID = t.OwnerID AND p.Living <> 0 AND NOT (\(try open("PersonTable", "p")))
+                """
+            try view("EventTable", where: hidingLiving ? "(t.OwnerType <> 1 OR NOT EXISTS (\(hiddenLivingPartner)))" : "1", "(t.OwnerType <> 0 OR \(unhidden("PersonTable", "PersonID", "t.OwnerID")))", "(t.OwnerType <> 1 OR \(unhidden("FamilyTable", "FamilyID", "t.OwnerID")))")
             try view("SourceTable")
             try view("CitationTable", where: unhidden("SourceTable", "SourceID", "t.SourceID"))
             try view("CitationLinkTable", where: "(t.OwnerType <> 2 OR EXISTS (SELECT 1 FROM temp.EventTable e WHERE e.EventID = t.OwnerID))")
@@ -509,6 +514,20 @@ extension GenealogyDatabase {
             SELECT n.Body FROM main.DzindeNoteTable n JOIN main.DzindeNoteLinkTable l ON l.NoteID = n.NoteID
             WHERE l.OwnerType = 0 AND l.OwnerID = ? AND n.Body <> '' AND n.NoteID NOT IN (SELECT NoteID FROM DzindeNoteTable);
             """, [.int(Int64(personID))])
-        return hidden.reduce(text) { $0.replacingOccurrences(of: $1.string("Body"), with: "") }.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Found in the original text and removed together, because one note can contain or overlap another.
+        var secret = IndexSet()
+        let whole = text as NSString
+        for body in hidden.map({ $0.string("Body") }) {
+            var from = 0
+            while from < whole.length {
+                let hit = whole.range(of: body, range: NSRange(location: from, length: whole.length - from))
+                guard hit.length > 0 else { break }
+                secret.insert(integersIn: hit.location..<(hit.location + hit.length))
+                from = hit.location + 1
+            }
+        }
+        let rest = NSMutableString(string: text)
+        for range in secret.rangeView.reversed() { rest.deleteCharacters(in: NSRange(range)) }
+        return rest.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

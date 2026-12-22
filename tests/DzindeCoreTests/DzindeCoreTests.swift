@@ -469,6 +469,27 @@ extension DzindeCoreTests {
         let all = try ReportGenerator.render(reportID: "individualSummary", db: db, personID: dad)
         for shown in ["Hushmum", "Hushkid", "Hushsecond", "1844", "Hush diary", "Hush story"] { XCTAssertTrue(all.contains(shown), "The option is off, but \(shown) is missing") }
 
+        // Someone both living and private is hidden before the living checks look, so their marriage must go with them.
+        let widower = try db.addPerson(given: "Tapiwa", surname: "Ncube", sex: .male, birthDate: "1940", living: false)
+        let hushWife = try db.addPerson(given: "Hushwife", surname: "Ncube", sex: .female, living: true)
+        let guest = try db.addPerson(given: "Guest", surname: "Ncube", sex: .male, living: false)
+        let wedding = try db.addFact(ownerType: .family, ownerID: db.linkSpouse(personID: widower, spouseID: hushWife), factTypeID: 300, date: "1999", place: "Mutare")
+        _ = try db.addWitness(eventID: wedding, personID: guest)
+        try db.updatePerson(hushWife, isPrivate: true)
+        for (id, person) in ["individualSummary", "familyGroupSheet", "narrativeRegister"].flatMap({ id in [(id, widower), (id, guest)] }) {
+            let html = try ReportGenerator.render(reportID: id, db: db, personID: person, privatizeLiving: true, excludePrivate: true)
+            for leak in ["1999", "Mutare", "Hushwife"] { XCTAssertFalse(html.contains(leak), "\(id) for \(person) leaked \(leak)") }
+        }
+
+        // One private note inside another, and two that overlap.
+        for body in ["money", "He owed money to Tendai", "to Tendai in Gweru"] {
+            try db.linkReusableNote(noteID: db.saveReusableNote(title: "n", body: body, isPrivate: true), ownerType: .person, ownerID: widower)
+        }
+        try db.connection.run("UPDATE PersonTable SET Note='Kept 👩‍👧 é. He owed money to Tendai in Gweru. Also kept' WHERE PersonID=\(widower);")
+        let notes = try ReportGenerator.render(reportID: "individualSummary", db: db, personID: widower, excludePrivate: true)
+        for leak in ["owed", "Tendai", "Gweru"] { XCTAssertFalse(notes.contains(leak), "Left \(leak) behind") }
+        XCTAssertTrue(notes.contains("Kept 👩‍👧 é.") && notes.contains("Also kept"))
+
         // The app's own connection never saw the filter, and undo still works.
         XCTAssertEqual(try db.personSummary(mum)?.given, "Hushmum")
         let start = try db.undoPosition()
