@@ -655,7 +655,8 @@ public final class GenealogyDatabase: @unchecked Sendable {
         )
     }
 
-    public func personDetail(_ personID: Int) throws -> PersonDetail {
+    /// `hidingLiving` leaves out events this person only witnessed when they belong to someone living.
+    public func personDetail(_ personID: Int, hidingLiving: Bool = false) throws -> PersonDetail {
         let s = try settings()
         guard let p = try connection.queryOne("SELECT * FROM PersonTable WHERE PersonID=?;", [.int(Int64(personID))]),
               let summary = try personSummary(personID, settings: s)
@@ -680,7 +681,7 @@ public final class GenealogyDatabase: @unchecked Sendable {
                 note: r.string("Note")
             )
         }
-        let facts = try factsFor(ownerType: .person, ownerID: personID, includeShared: true, settings: s)
+        let facts = try factsFor(ownerType: .person, ownerID: personID, includeShared: true, hidingLiving: hidingLiving, settings: s)
         let parents = try parentLinks(for: personID, primaryFamilyID: p.int("ParentID"), settings: s)
         let spouses = try spouseFamilies(for: personID, settings: s)
         let siblingIDs = try siblingIDs(for: personID)
@@ -1204,7 +1205,7 @@ public final class GenealogyDatabase: @unchecked Sendable {
         try connection.run("DELETE FROM EventTable WHERE EventID=?;", [.int(Int64(eventID))])
     }
 
-    public func factsFor(ownerType: OwnerType, ownerID: Int, includeShared: Bool = true, settings s: DzindeSettings? = nil) throws -> [FactRecord] {
+    public func factsFor(ownerType: OwnerType, ownerID: Int, includeShared: Bool = true, hidingLiving: Bool = false, settings s: DzindeSettings? = nil) throws -> [FactRecord] {
         let cfg = try s ?? settings()
         let ftRows = try connection.query("SELECT * FROM FactTypeTable;")
         var ftMap: [Int: SQLiteRow] = [:]
@@ -1224,10 +1225,13 @@ public final class GenealogyDatabase: @unchecked Sendable {
                 SELECT w.WitnessID, w.Role, e.*
                 FROM WitnessTable w
                 JOIN EventTable e ON e.EventID = w.EventID
-                WHERE w.PersonID = ?
+                WHERE w.PersonID = ? AND NOT (? AND EXISTS (
+                    SELECT 1 FROM PersonTable p WHERE p.Living <> 0 AND (
+                        (e.OwnerType = 0 AND p.PersonID = e.OwnerID) OR
+                        (e.OwnerType = 1 AND EXISTS (SELECT 1 FROM FamilyTable f WHERE f.FamilyID = e.OwnerID AND p.PersonID IN (f.FatherID, f.MotherID))))))
                 ORDER BY e.SortDate;
                 """,
-                [.int(Int64(ownerID))]
+                [.int(Int64(ownerID)), .int(hidingLiving ? 1 : 0)]
             )
             for w in sharedRows {
                 let roleName = try roleTitle(w.int("Role"))

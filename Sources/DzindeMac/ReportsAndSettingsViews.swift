@@ -14,7 +14,7 @@ struct ReportsPublishView: View {
     @State private var preview = ReportPreview()
 
     private static let generationReports: Set<String> = ["narrativeRegister", "ahnentafel", "pedigreeSVG", "fanChartSVG"]
-    private static let livingReports = generationReports.union(["individualSummary", "familyGroupSheet"])
+    private static let livingReports = generationReports.union(["individualSummary", "familyGroupSheet", "problemAudit"])
 
     private var report: ReportDefinition? { ReportGenerator.catalog.first { $0.id == reportID } }
 

@@ -268,7 +268,17 @@ public enum GrampsCodec {
         }
         func lines(_ parts: [String]) -> String { parts.filter { !$0.isEmpty }.joined(separator: "\n") }
         func attributes(_ node: XMLElementNode) -> [String] {
-            node.all("attribute").filter { $0.attrs["type"] != "Proof" }.map { "\($0.attrs["type"] ?? ""): \($0.attrs["value"] ?? "")" }
+            node.all("attribute").filter { $0.attrs["type"] != "Proof" && !$0.isPrivate }.map { "\($0.attrs["type"] ?? ""): \($0.attrs["value"] ?? "")" }
+        }
+        /// For what Gramps marks private and Dzinde has nowhere to mark: it becomes a private note on the record.
+        var keptPrivate: [Int] = []
+        func keepPrivate(_ parts: [String], on owner: (OwnerType, Int)? = nil) throws {
+            let body = lines(parts)
+            guard !body.isEmpty else { return }
+            keptPrivate.append(try db.saveReusableNote(title: String(body.prefix { $0 != "\n" }.prefix(64)), category: "General", body: body, isPrivate: true, linkToOwner: owner))
+        }
+        func privateAttributes(_ node: XMLElementNode, _ tag: String = "attribute") -> [String] {
+            node.all(tag).filter { $0.isPrivate && $0.attrs["type"] != "Proof" }.map { "\($0.attrs["type"] ?? ""): \($0.attrs["value"] ?? "")" }
         }
         func cite(_ handle: String, _ owner: OwnerType, _ id: Int) throws {
             guard let c = citations[handle] else { return }
@@ -287,7 +297,8 @@ public enum GrampsCodec {
             for h in node.links("tagref") { if let t = tags[h] { try db.assignTag(t, to: owner, ownerID: id) } }
             for u in node.all("url") {
                 let href = u.attrs["href"] ?? ""
-                if !href.isEmpty { try db.addWebTag(ownerType: owner, ownerID: id, name: u.attrs["description"] ?? href, url: href) }
+                if u.isPrivate { try keepPrivate([u.attrs["description"] ?? "", href], on: (owner, id)) }
+                else if !href.isEmpty { try db.addWebTag(ownerType: owner, ownerID: id, name: u.attrs["description"] ?? href, url: href) }
             }
             if cites { for h in node.links("citationref") + node.all("attribute").flatMap({ $0.links("citationref") }) { try cite(h, owner, id) } }
         }
@@ -322,6 +333,7 @@ public enum GrampsCodec {
                 media[h] = try db.addMedia(filePath: unpacked[key] ?? locateMedia(src, near: folder), caption: file.attrs["description"] ?? "",
                                            mediaType: .guess(file: src, mimeType: file.attrs["mime"] ?? ""), date: date(in: o),
                                            description: lines([text(of: o)] + attributes(o)))
+                try keepPrivate(privateAttributes(o), on: (.media, media[h] ?? 0))
                 report.media += 1
             }
 
@@ -368,7 +380,7 @@ public enum GrampsCodec {
                 guard let h = s.attrs["handle"] else { continue }
                 let title = s.value("stitle").nilIfEmpty ?? "Untitled Source"
                 var fields: [String: String] = [:]
-                for a in s.all("srcattribute") { fields[a.attrs["type"] ?? ""] = a.attrs["value"] ?? "" }
+                for a in s.all("srcattribute") where !a.isPrivate { fields[a.attrs["type"] ?? ""] = a.attrs["value"] ?? "" }
                 let template = fields.removeValue(forKey: "Template").flatMap { t in templates.first { $0.name == t }?.id } ?? 0
                 if template == 0 {
                     let author = s.value("sauthor"), publisher = s.value("spubinfo")
@@ -379,6 +391,7 @@ public enum GrampsCodec {
                 let id = try db.saveSource(name: title, templateID: template, fields: fields, comments: text(of: s), isPrivate: s.isPrivate)
                 sources[h] = id
                 try attach(s, to: .source, id)
+                try keepPrivate(privateAttributes(s, "srcattribute"), on: (.source, id))
                 for r in s.all("reporef") {
                     if let a = r.link.flatMap({ repositories[$0] }) { try db.linkRepository(addressID: a, sourceID: id, callNumber: r.attrs["callno"] ?? "") }
                 }
@@ -387,7 +400,8 @@ public enum GrampsCodec {
             for c in root.records("citations", "citation") {
                 guard let h = c.attrs["handle"], let source = c.links("sourceref").first.flatMap({ sources[$0] }) else { continue }
                 var fields: [String: String] = [:]
-                for a in c.all("srcattribute") { fields[a.attrs["type"] ?? ""] = a.attrs["value"] ?? "" }
+                for a in c.all("srcattribute") where !a.isPrivate { fields[a.attrs["type"] ?? ""] = a.attrs["value"] ?? "" }
+                try keepPrivate(privateAttributes(c, "srcattribute"))
                 citations[h] = ImportedCitation(sourceID: source, page: c.value("page"), date: RMDate.format(RMDate.encode(date(in: c))), fields: fields,
                                                 quality: ["4": "OPD", "3": "DSI", "1": "AUI", "0": "AUI"][c.value("confidence")] ?? "~~~",
                                                 note: text(of: c), isPrivate: c.isPrivate)
@@ -406,6 +420,7 @@ public enum GrampsCodec {
                     isPrivate: e.isPrivate || ref.isPrivate, proof: ProofLevel.allCases.first { $0.label == proof } ?? .none)
                 try attach(e, to: .event, id)
                 try attach(ref, to: .event, id)
+                try keepPrivate(privateAttributes(e) + privateAttributes(ref), on: (.event, id))
                 if factOfEvent[h] == nil { factOfEvent[h] = (id, type) }
                 report.events += 1
             }
@@ -440,7 +455,13 @@ public enum GrampsCodec {
                 for r in p.all("eventref") {
                     let role = r.attrs["role"] ?? "Primary"
                     if role == "Primary" || role == "Family" { try addFact(r, to: .person, id) }
-                    else if let e = r.link { shared.append((e, id, role, lines([text(of: r)] + attributes(r)))) }
+                    else if r.isPrivate {
+                        let e = r.link.flatMap { events[$0] }
+                        try keepPrivate(["\(role): \(e?.value("type") ?? "event") \(date(in: e))", e?.value("description") ?? "", text(of: r)] + attributes(r) + privateAttributes(r), on: (.person, id))
+                    } else if let e = r.link {
+                        try keepPrivate(privateAttributes(r), on: (.person, id))
+                        shared.append((e, id, role, lines([text(of: r)] + attributes(r))))
+                    }
                 }
                 for a in p.all("attribute") {
                     let type = a.attrs["type"]?.nilIfEmpty ?? "Miscellaneous"
@@ -458,7 +479,11 @@ public enum GrampsCodec {
             for p in root.records("people", "person") {
                 guard let id = p.attrs["handle"].flatMap({ people[$0] }) else { continue }
                 for r in p.all("personref") {
-                    if let other = r.link.flatMap({ people[$0] }) { try db.addAssociation(personID: id, otherID: other, role: r.attrs["rel"] ?? "", note: text(of: r)) }
+                    guard let handle = r.link, let other = people[handle] else { continue }
+                    if r.isPrivate {
+                        let n = try db.personSummary(other)?.name ?? ""
+                        try keepPrivate(["\(r.attrs["rel"]?.nilIfEmpty ?? "Association"): \(n)", text(of: r)], on: (.person, id))
+                    } else { try db.addAssociation(personID: id, otherID: other, role: r.attrs["rel"] ?? "", note: text(of: r)) }
                 }
             }
 
@@ -500,8 +525,10 @@ public enum GrampsCodec {
             warn(events.keys.filter { factOfEvent[$0] == nil }.count, "event isn't attached to anyone, so it was left out.", "events aren't attached to anyone, so they were left out.")
             warn(citations.values.filter { $0.recordID == nil }.count, "citation of a photo, place or other detail was left out.", "citations of photos, places or other details were left out.")
             let linked = Set(try db.connection.query("SELECT DISTINCT NoteID FROM DzindeNoteLinkTable;").map { $0.int("NoteID") })
-            warn(notes.values.filter { $0.isPrivate && !linked.contains($0.id) }.count, "private note was kept in Notes & Tags without a link to its record.",
+            warn((notes.values.filter(\.isPrivate).map(\.id) + keptPrivate).filter { !linked.contains($0) }.count, "private note was kept in Notes & Tags without a link to its record.",
                  "private notes were kept in Notes & Tags without links to their records.")
+            let privateLinks = root.records("people", "person").flatMap { $0.all("objref") } + root.records("families", "family").flatMap { $0.all("objref") + $0.all("childref") }
+            warn(privateLinks.filter(\.isPrivate).count, "private link to a photo or child was imported as an ordinary link.", "private links to photos or children were imported as ordinary links.")
             warn(skippedOrdinances, "temple ordinance was left out.", "temple ordinances were left out.")
         }
         _ = try AnalysisTools.setLivingFlags(in: db, only: Set(people.values))

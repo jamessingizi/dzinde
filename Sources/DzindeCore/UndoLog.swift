@@ -18,7 +18,8 @@ extension GenealogyDatabase {
         for table in tables.map({ $0.string("name") }) where plain(table) {
             let info = try connection.query("PRAGMA main.table_info(\"\(table)\");")
             // A column called rowid would stand in for the real one below, and could hold text instead of a number.
-            guard info.allSatisfy({ plain($0.string("name")) && $0.string("name").lowercased() != "rowid" }) else { continue }
+            // table_xinfo, because table_info leaves out generated columns, which can be called rowid too.
+            guard try connection.query("PRAGMA main.table_xinfo(\"\(table)\");").allSatisfy({ plain($0.string("name")) && $0.string("name").lowercased() != "rowid" }) else { continue }
             let keys = info.filter { $0.int("pk") > 0 }
             // An INTEGER PRIMARY KEY is the rowid itself, which is restored anyway; listing it twice is ambiguous.
             let rowidAlias = keys.count == 1 && keys[0].string("type").uppercased() == "INTEGER" ? keys[0].string("name") : nil

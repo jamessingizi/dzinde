@@ -23,19 +23,19 @@ public enum ReportGenerator {
 
         switch reportID {
         case "individualSummary":
-            let d = try db.personDetail(pid)
+            let d = try db.personDetail(pid, hidingLiving: privatizeLiving)
             title = "Individual Summary: \(d.summary.publicName(privatize: privatizeLiving))"
             body = renderIndividualSummary(d, db: db, privatizeLiving: privatizeLiving)
         case "familyGroupSheet":
-            let d = try db.personDetail(pid)
+            let d = try db.personDetail(pid, hidingLiving: privatizeLiving)
             title = "Family Group Sheet: \(d.summary.publicName(privatize: privatizeLiving))"
             body = renderFamilyGroupSheet(d, privatizeLiving: privatizeLiving)
         case "narrativeRegister":
-            let d = try db.personDetail(pid)
+            let d = try db.personDetail(pid, hidingLiving: privatizeLiving)
             title = "Descendants of \(d.summary.publicName(privatize: privatizeLiving))"
             body = try renderDescendantNarrative(rootID: pid, db: db, maxGens: generations, privatizeLiving: privatizeLiving)
         case "ahnentafel":
-            let d = try db.personDetail(pid)
+            let d = try db.personDetail(pid, hidingLiving: privatizeLiving)
             title = "Ancestors of \(d.summary.publicName(privatize: privatizeLiving))"
             body = try renderAhnentafel(rootID: pid, db: db, generations: generations, privatizeLiving: privatizeLiving)
         case "pedigreeSVG":
@@ -57,7 +57,7 @@ public enum ReportGenerator {
             body = try renderStatistics(db)
         case "problemAudit":
             title = "Possible Problems: \(db.fileName)"
-            body = try renderProblemAudit(db)
+            body = try renderProblemAudit(db, privatizeLiving: privatizeLiving)
         default:
             title = "Dzinde Report"
             body = "<p>Unknown report ID: \(TemplateEngine.escapeHTML(reportID))</p>"
@@ -210,7 +210,7 @@ public enum ReportGenerator {
         var noteIndex: [Int: Int] = [:]
 
         func citeBadge(_ pid: Int) -> String {
-            guard let detail = try? db.personDetail(pid) else { return "" }
+            guard let detail = try? db.personDetail(pid, hidingLiving: privatizeLiving) else { return "" }
             let cites = detail.citations + detail.facts.flatMap { (try? db.citationsFor(ownerType: .event, ownerID: $0.id)) ?? [] }
             var nums: [Int] = []
             for c in cites {
@@ -233,7 +233,7 @@ public enum ReportGenerator {
             let displayName = hide ? "Living \(p.surname)" : p.name
             html += "<div style=\"margin-left:\((gen - 1) * 20)px;margin-bottom:12px;\">"
             html += "<p><strong>\(esc(number)). \(esc(displayName))</strong> \(hide ? "" : citeBadge(p.id)) <span class=\"meta\">\(esc(hide ? "" : p.lifespanText))</span>"
-            if !hide, let detail = try? db.personDetail(p.id), !detail.narrativeSummary.isEmpty {
+            if !hide, let detail = try? db.personDetail(p.id, hidingLiving: privatizeLiving), !detail.narrativeSummary.isEmpty {
                 html += " — \(esc(detail.narrativeSummary))"
             }
             html += "</p>"
@@ -425,11 +425,18 @@ public enum ReportGenerator {
         return html
     }
 
-    private static func renderProblemAudit(_ db: GenealogyDatabase) throws -> String {
+    private static func renderProblemAudit(_ db: GenealogyDatabase, privatizeLiving: Bool) throws -> String {
         let esc = TemplateEngine.escapeHTML
-        let probs = try AnalysisTools.findProblems(in: db)
-        guard !probs.isEmpty else { return "<p><span class=\"pill\">Clean Archive</span> No data quality issues detected.</p>" }
-        var html = "<table><thead><tr><th>Severity</th><th>Person</th><th>Issue</th></tr></thead><tbody>"
+        let all = try AnalysisTools.findProblems(in: db)
+        // A problem can name the parents too, so it's hidden when any of the three is living.
+        let probs = !privatizeLiving ? all : try all.filter { p in
+            try !p.person.living && !db.parentLinks(for: p.person.id).contains { $0.father?.living == true || $0.mother?.living == true }
+        }
+        let hidden = all.count - probs.count
+        let hiddenLine = hidden == 0 ? "" : "<p class=\"meta\">\(hidden) about living people \(hidden == 1 ? "is" : "are") hidden.</p>"
+        guard !probs.isEmpty || hidden > 0 else { return "<p><span class=\"pill\">Clean Archive</span> No data quality issues detected.</p>" }
+        guard !probs.isEmpty else { return hiddenLine }
+        var html = hiddenLine + "<table><thead><tr><th>Severity</th><th>Person</th><th>Issue</th></tr></thead><tbody>"
         for p in probs {
             let cls = p.severity == "error" ? "err" : "warn"
             html += "<tr><td><span class=\"pill \(cls)\">\(esc(p.severity.capitalized))</span></td><td><strong>\(esc(p.person.name))</strong></td><td>\(esc(p.message))</td></tr>"

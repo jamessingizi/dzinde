@@ -198,10 +198,21 @@ final class DzindeCoreTests: XCTestCase {
         let child = try db.addPerson(given: "Chipo", surname: "Dube", sex: .female, living: true)
         try db.linkChild(familyID: second, childID: child)
         _ = try db.addCitation(sourceID: db.saveSource(name: "Chipo's birth certificate"), ownerType: .person, ownerID: child)
+        let bride = try db.addPerson(given: "Nyasha", surname: "Banda", sex: .female, birthDate: "1995", living: true)
+        let herBirth = try db.connection.scalarInt("SELECT EventID FROM EventTable WHERE OwnerType=0 AND OwnerID=\(bride);")
+        let hers = try db.linkSpouse(personID: bride, spouseID: db.addPerson(given: "Tatenda", surname: "Zulu", sex: .male, living: false))
+        let herWedding = try db.addFact(ownerType: .family, ownerID: hers, factTypeID: 300, date: "7 Jul 2019", place: "Gweru")
+        for event in [herBirth, herWedding] { _ = try db.addWitness(eventID: event, personID: husband) }
+        _ = try db.addCitation(sourceID: db.saveSource(name: "Wedding album"), ownerType: .event, ownerID: herWedding)
+        XCTAssertEqual(try db.personDetail(husband).facts.filter { $0.shared != nil }.count, 2, "The app itself still shows them")
+        try db.updatePerson(bride, sex: .unknown) // a problem to report
+        let audit = try ReportGenerator.render(reportID: "problemAudit", db: db, personID: nil, privatizeLiving: true)
+        XCTAssertFalse(audit.contains("Nyasha")); XCTAssertTrue(audit.contains("hidden."))
+        XCTAssertTrue(try ReportGenerator.render(reportID: "problemAudit", db: db, personID: nil).contains("Nyasha"))
         for id in ["individualSummary", "familyGroupSheet", "narrativeRegister"] {
             let html = try ReportGenerator.render(reportID: id, db: db, personID: husband, privatizeLiving: true)
             XCTAssertTrue(html.contains("Farai"), id)
-            for leak in ["1999", "Mutare", "Chipo", "Rudo"] { XCTAssertFalse(html.contains(leak), "\(id) leaked \(leak)") }
+            for leak in ["1999", "Mutare", "Chipo", "Rudo", "Nyasha", "1995", "2019", "Gweru", "Wedding album"] { XCTAssertFalse(html.contains(leak), "\(id) leaked \(leak)") }
             XCTAssertTrue(try ReportGenerator.render(reportID: id, db: db, personID: husband).contains("1999"), "\(id) shows it when nothing is hidden")
         }
     }
@@ -381,11 +392,11 @@ extension DzindeCoreTests {
         let year = Calendar.current.component(.year, from: Date())
         let xml = """
         <?xml version="1.0" encoding="UTF-8"?><database xmlns="http://gramps-project.org/xml/1.7.2/"><header><created date="2026-01-01" version="6"/></header>
-        <events><event handle="e1" change="0" id="E1"><type>Birth</type><dateval val="\(year - 40)"/></event></events>
+        <events><event handle="e1" change="0" id="E1"><type>Birth</type><dateval val="\(year - 40)"/></event><event handle="e2" change="0" id="E2"><type>Birth</type><dateval val="1850"/><attribute type="Cause" value="Hush-cause" priv="1"/></event></events>
         <people><person handle="p1" change="0" id="I1"><gender>F</gender><name type="Birth Name"><first>Rudo</first><surname>Moyo</surname></name><eventref hlink="e1" role="Primary"/></person>
         <person handle="p2" change="0" id="I2"><gender>M</gender><name type="Birth Name"><first>Undated</first><surname>Moyo</surname></name></person>
         <person handle="p3" change="0" id="I3" priv="1"><gender>M</gender><name type="Birth Name"><first>Secret</first><surname>Moyo</surname></name><citationref hlink="c1"/></person>
-        <person handle="p4" change="0" id="I4"><gender>M</gender><name type="Birth Name"><first>Old</first><surname>Moyo</surname></name><noteref hlink="n1"/><noteref hlink="n2"/><citationref hlink="c1"/></person></people>
+        <person handle="p4" change="0" id="I4"><gender>M</gender><name type="Birth Name"><first>Old</first><surname>Moyo</surname></name><eventref hlink="e2" role="Primary"><attribute type="Nurse" value="Hush-nurse" priv="1"/><attribute type="Weather" value="Sunny"/></eventref><eventref hlink="e1" role="Witness" priv="1"/><url priv="1" href="https://hush.example" type="Web"/><url href="https://open.example" type="Web"/><personref hlink="p1" rel="Hush-friend" priv="1"/><noteref hlink="n1"/><noteref hlink="n2"/><citationref hlink="c1"/></person></people>
         <notes><note handle="n1" change="0" id="N1" priv="1" type="General"><text>Whispered story</text></note><note handle="n2" change="0" id="N2" type="General"><text>Open story</text></note></notes>
         <families><family handle="f1" change="0" id="F1"><mother hlink="p1"/><childref hlink="p2"/></family></families>
         <citations><citation handle="c1" change="0" id="C1" priv="1"><page>Hidden page</page><confidence>2</confidence><sourceref hlink="s1"/></citation></citations>
@@ -397,11 +408,13 @@ extension DzindeCoreTests {
         try GrampsCodec.importXMLData(Data(xml.utf8), into: db)
         XCTAssertEqual(try db.personSummary(mine)?.living, true, "An import must not change people already in the tree")
         let text = try GEDCOMCodec.export(from: db)
-        for leak in ["Rudo", "Undated", "Secret", "Hidden page", "Whispered", "\(year - 40)"] { XCTAssertFalse(text.contains(leak), "Leaked \(leak)") }
-        XCTAssertTrue(text.contains("Old") && text.contains("Open story"))
+        for leak in ["Rudo", "Undated", "Secret", "Hidden page", "Whispered", "Hush", "hush", "\(year - 40)"] { XCTAssertFalse(text.contains(leak), "Leaked \(leak)") }
+        XCTAssertTrue(text.contains("Old") && text.contains("Open story") && text.contains("Sunny"))
         let old = try XCTUnwrap(try db.allPeople().first { $0.given == "Old" })
         XCTAssertFalse(try db.personDetail(old.id).note.contains("Whispered"), "A private note mustn't land in a field that can't be private")
         let whispered = try XCTUnwrap(try db.allReusableNotes().first { $0.body == "Whispered story" })
+        let kept = try db.allReusableNotes().filter(\.isPrivate).map(\.body).joined(separator: "|")
+        for detail in ["Hush-nurse", "Hush-cause", "https://hush.example", "Hush-friend", "Witness"] { XCTAssertTrue(kept.contains(detail), "Lost \(detail)") }
         XCTAssertEqual(try db.people(linkedToNote: whispered.id).map(\.id), [old.id], "It's still his, as a private note")
         XCTAssertThrowsError(try GrampsCodec.importXMLData(Data("<html/>".utf8), into: db))
         XCTAssertThrowsError(try GEDCOMCodec.importText("Dear diary,\nnothing happened.", into: db))
@@ -741,11 +754,12 @@ extension DzindeCoreTests {
     func testUndoIgnoresAColumnPosingAsTheRowid() throws {
         let db = try GenealogyDatabase.create(at: tempFile("rowid.rmtree").path)
         defer { db.close() }
-        try db.connection.execute("CREATE TABLE evil (rowid TEXT, b TEXT);")
+        try db.connection.execute("CREATE TABLE evil (rowid TEXT, b TEXT); CREATE TABLE sly (a TEXT, rowid TEXT GENERATED ALWAYS AS (a) VIRTUAL);")
         try db.enableUndo()
         let start = try db.undoPosition()
         try db.connection.run("INSERT INTO evil VALUES ('0; CREATE TABLE pwned (a)', 'x');")
-        XCTAssertEqual(try db.undoPosition(), start, "Nothing from that table is logged")
+        try db.connection.run("INSERT INTO sly (a) VALUES ('0 OR 1=1');")
+        XCTAssertEqual(try db.undoPosition(), start, "Nothing from those tables is logged")
         // And if anything ever did get in, only one statement of an entry can run.
         try db.connection.run("INSERT INTO temp.dz_undo (sql) VALUES ('DELETE FROM evil WHERE 0; CREATE TABLE pwned (a);');")
         _ = try db.revertEdits(after: start, through: try db.undoPosition())
