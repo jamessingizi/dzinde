@@ -68,8 +68,8 @@ public final class GenealogyDatabase: @unchecked Sendable {
             try RMSchema.seed(connection)
         }
         _ = try databaseUUID()
-        // Earlier Dzinde builds (and the Python app) sorted RMNOCASE by code point, so their name indexes are out of
-        // RootsMagic's order. Rebuild them once. ponytail: a file edited by the Python app afterwards needs
+        // Earlier Dzinde builds (and version 1, the Python app) sorted RMNOCASE by code point, so their name indexes are out of
+        // RootsMagic's order. Rebuild them once. ponytail: a file edited by version 1 afterwards needs
         // Tools › File Maintenance › Rebuild Indexes; a per-open order check would catch it, at a cost on big trees.
         let marker: [SQLiteValue] = [.int(Int64(RMSchema.dzConfigRecType)), .text("Collation")]
         if try connection.queryOne("SELECT 1 FROM ConfigTable WHERE RecType=? AND Title=? AND DataRec='unicode';", marker) == nil {
@@ -138,7 +138,7 @@ public final class GenealogyDatabase: @unchecked Sendable {
         return s
     }
 
-    /// Merges into the stored record, so keys this app doesn't model (the Python Dzinde's
+    /// Merges into the stored record, so keys this app doesn't model (version 1's
     /// colour names, list columns…) survive a save.
     public func saveSettings(_ s: DzindeSettings) throws {
         let row = try connection.queryOne(

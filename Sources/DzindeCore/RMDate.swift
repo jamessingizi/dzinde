@@ -364,7 +364,7 @@ public enum RMDate {
         format(decode(raw), style: style)
     }
 
-    /// GEDCOM 5.5.1 date value (same mapping as `to_gedcom_date` in dzinde/gedcom.py).
+    /// GEDCOM 5.5.1 date value.
     public static func gedcom(_ raw: String?) -> String {
         let g = decode(raw)
         guard let kind = g.kind else { return "" }

@@ -363,7 +363,7 @@ Lists groups of people who aren't connected to each other by any family link. A 
 
 ## Research Summary
 
-Writes out everything known about the selected person as plain text. Click **Copy** to paste it into an email, a forum post or an AI assistant and ask for research ideas. Nothing is sent anywhere until you paste it yourself, and living people are flagged so you can think before sharing.
+Writes out everything known about the selected person as plain text. Click **Copy** to paste it into an email, a forum post or an AI assistant and ask for research ideas. Nothing is sent anywhere until you paste it yourself. It includes living people and private records, so read it through before sharing.
 
 ## File Maintenance
 

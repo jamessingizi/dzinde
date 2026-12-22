@@ -1,114 +1,64 @@
-# Dzinde ↔ RootsMagic 11 feature parity
+# What Dzinde does, compared with RootsMagic 11
 
-Inventory source: the RootsMagic 11.5.0 macOS binary (Delphi FireMonkey). Recovered with static analysis:
-- **103 main-menu actions** from the `TMainForm` action list (binary DFM resources),
-- **378 dialog/frame forms** (e.g. `TEditPersonForm`, `TfrmMergeDuplicates`, `TfrmScarSettings`),
-- **51 reports** (`rpt*` / `chart*` registrations with category, title, description),
-- **the complete SQLite schema** (`CREATE TABLE … UTCModDate` literals) and default fact-type sentences.
+This describes the native Mac app (version 2). The RootsMagic list comes from studying version 11.5.0.
 
-Legend: ✅ implemented · ◐ implemented differently / partially (see note) · ✗ not implemented (reason given)
+✅ works · ◐ partly, see the note · ✗ not yet, unless the note says otherwise
 
-## File
-| RootsMagic action | Dzinde | Notes |
+## Files
+| Feature | | Notes |
 |---|---|---|
-| New file / Open file / Recent files | ✅ | Home page, command palette |
-| Rename / Copy / Delete file, Properties | ✅ | File › Properties shows stats |
-| Import data | ◐ | GEDCOM 5.5.1 (+5.5/7.0 tolerance, ANSEL, RM `_TMPLT`/`_SHAR`/`_UID` tags). No direct FTM/TMG/PAF/Legacy readers — export GEDCOM from those programs |
-| Export (GEDCOM, privatize, selection) | ✅ | Everyone / ancestors / descendants / group; living privatized; private excluded |
-| Backup / Restore | ✅ | `.rmbackup` zip, optional media |
-| Database tools | ✅ | integrity, compact, reindex, phantom cleanup, unused places/sources |
-| Compare files | ✅ | people only-in-A/B and differing facts |
-| Import lists | ✅ | fact types, templates, places, sources+repositories, association types, roles |
-| FamilySearch Central / TreeShare for Ancestry / MyRootsMagic / Save to Dropbox | ✗ | proprietary partner APIs that require RootsMagic’s credentials |
-| RootsMagic ToGo / Shareable drive / Shareable CD | ✗ | packaging RootsMagic itself; Dzinde is a folder you can copy |
+| Open and edit `.rmtree` | ✅ | Uses RootsMagic's own format. Details Dzinde doesn't show are kept |
+| Restore `.rmbackup` | ✅ | With photos. `.rmgb` from RootsMagic 7 and earlier isn't supported |
+| Back up | ✅ | A complete copy of the tree |
+| Import and export GEDCOM | ✅ | Imports 5.5, 5.5.1 and 7.0; exports 5.5.1 and 7.0. Can hide living people and leave out private records |
+| Import and export Gramps | ✅ | `.gramps`, and `.gpkg` with photos. Private records stay private |
+| Undo and redo | ✅ | Every edit since the tree was opened |
+| File checks | ✅ | Check, compact, rebuild indexes, remove unused places and sources |
+| Compare files, import lists | ✗ | |
+| FamilySearch, Ancestry, WebHints | ✗ | Not planned: these need RootsMagic's partner agreements |
 
-## Edit / Add
-| RootsMagic action | Dzinde | Notes |
+## People and evidence
+| Feature | | Notes |
 |---|---|---|
-| Edit person (facts, names, notes, sources, media, tasks, DNA, health, associations, WebTags, groups, addresses, flags, 10 color sets) | ✅ | Edit Person dialog, all tabs |
-| Fact editor (date parsing, place + place details, description, sentence preview/customize, primary/private/proof, citations, media, witnesses) | ✅ | |
-| Shared facts / witnesses / roles | ✅ | share with people in file or unlinked witnesses; role sentences |
-| Add individual / spouse / parents / child / association | ✅ | duplicate warning, “select existing person” |
-| Delete person / family; unlink from spouse / parents / family | ✅ | |
-| Swap couple; rearrange children / spouses | ✅ | |
-| LDS ordinances | ◐ | LDS fact types + LDS list report; no FamilySearch ordinance reservation |
-| Edit family (facts, notes, citations, media, child relationships birth/adopted/step/foster…) | ✅ | |
+| People, names, facts, families | ✅ | Private and certainty settings, birth, adopted, step and foster links |
+| Shared facts (witnesses) | ◐ | Shown and exported, but can't be added or edited |
+| Friends and associates | ◐ | Shown and exported, but can't be added or edited |
+| Groups | ◐ | Can filter the People list, but can't be edited |
+| Colour coding, DNA matches, health records | ✗ | Kept in the file, not editable |
+| Fact type editor | ✗ | Types already in the file work |
+| Sources and citations | ✅ | Built-in templates, and any in a RootsMagic file |
+| Source template editor, repositories | ✗ | Kept, imported and exported |
+| Photos and documents | ✅ | Portraits, Quick Look, finding moved files. No cropping |
+| Shared notes, tags, tasks | ✅ | Research logs and correspondence are kinds of task |
+| Places | ✅ | Map, enclosing places, former names. No merging yet |
 
-## View
-| RootsMagic action | Dzinde | Notes |
+## Views, search and tools
+| Feature | | Notes |
 |---|---|---|
-| Pedigree (4–6 gen) | ✅ | click to navigate, empty slots add parents |
-| Family view | ✅ | grandparents, multiple spouses, children with relationship badges |
-| Descendants (2–7 gen) | ✅ | |
-| Person list / Couple list / Association list | ✅ | sortable, filterable |
-| Side info panel, name index (incl. alternate names) | ✅ | virtualized index scales to large files |
-| Mapping | ✅ | Leaflet + OpenStreetMap (needs internet for tiles) |
+| Pedigree, family, fan chart, descendants | ✅ | |
+| Timeline and map | ✅ | |
+| Search everything, go to a person (⌘K), bookmarks | ✅ | |
+| Advanced search, saved searches, search and replace | ✗ | |
+| Possible problems | ✅ | Ones you've checked can be ignored |
+| Duplicate people and merging | ✅ | |
+| Clean up text, separate trees, relationship calculator | ✅ | |
+| Research summary | ✅ | Plain text to copy. Includes living people and private records, so check it before sharing |
+| Date and Soundex calculators | ✗ | |
 
-## Lists
-| RootsMagic list | Dzinde | Notes |
-|---|---|---|
-| Places (place details, geocode, merge, split, usage) | ✅ | geocoding via OpenStreetMap Nominatim |
-| Sources & citations (templates, quality, reuse, memorize/paste, repositories) | ✅ | |
-| Source templates (editor, template language `[F] <…> <?…|…> <#…#…|…>`) | ◐ | 9 starter templates written for Dzinde; RootsMagic’s 415 Evidence-Explained templates are importable from your own `rootsmagic.st` or any `.rmtree` |
-| Fact types (sentences, GEDCOM tag, value/date/place) & roles | ✅ | |
-| Media (gallery, tags, primary photo, fix broken links) | ◐ | no image cropping of face regions (`Rect*` columns preserved, not edited) |
-| Tasks / research logs / correspondence | ✅ | |
-| Addresses, repositories | ✅ | |
-| Association (FAN) types, groups | ✅ | groups stored as RM ID ranges |
+## Reports
+Dzinde has 10 reports; RootsMagic has 51. All can be printed or saved as a PDF or web page, and all can leave out private records.
 
-## Search
-| RootsMagic action | Dzinde | Notes |
-|---|---|---|
-| Person search, advanced search criteria, saved searches | ✅ | 30 criteria incl. relationships, facts, groups |
-| Find everywhere | ✅ | |
-| Search and replace | ✅ | preview + per-field selection |
-| Bookmarks, history, back/forward, root person, immediate family | ✅ | |
-| WebSearch | ✅ | configurable providers |
-| WebHints | ✗ | FamilySearch/Ancestry hint APIs |
+| Report | Hides living people's details |
+|---|---|
+| Individual Summary, Family Group Sheet | ✅ |
+| Descendants in Prose, Ancestors Numbered | ✅ |
+| Pedigree Chart, Fan Chart | ✅ |
+| Possible Problems | ✅ |
+| Places, Bibliography | ✗ They list every place and source, including ones only living people use |
+| Statistics | Counts and common surnames only |
 
-## Tools
-| RootsMagic tool | Dzinde | Notes |
-|---|---|---|
-| Problem list / Not-a-problem list | ✅ | 18 rules, adjustable thresholds |
-| Duplicate search & merge, AutoMerge, Manual merge, Not-a-duplicate list | ✅ | side-by-side compare |
-| DataClean (names, places) | ✅ | caps, nicknames, prefixes/suffixes, spacing, duplicate places |
-| CountyCheck | ◐ | structural place checks; RM’s proprietary county database (`CountyCheckDB.dat`) not used |
-| Gazetteer | ◐ | worldwide OpenStreetMap lookup instead of RM’s `PlaceDB.dat` |
-| Count trees, Set living, Set relationships, Color coding | ✅ | |
-| Date / Relationship / Soundex calculators, Calendar | ✅ | |
-| Spell check | ◐ | browser spell checker in note editors |
-| AI prompt builder | ✅ | builds prompt locally; nothing is sent |
-| Character map | ✅ | in note editor |
+Books, websites and the large-chart editor aren't available yet.
 
-## Reports (all 51 report ids from the binary)
-All 51 are implemented and render to print-ready HTML (Print/Save PDF, open in tab, save HTML):
-Ancestor chart, Descendant chart, Fan chart (180/270/360°), Hourglass chart, Pedigree chart (chained), Box chart, Photo tree,
-Relationship chart, Family group sheet, Individual summary, Scrapbook, Photograph, Calendar, Family health history,
-Relationship calculator, Problem list, Leeds method◐ (clusters by recorded common ancestor), List report, Narrative report
-(Register, NGSQ, Ahnentafel narrative; endnotes; index), Ahnentafel, Descendant list, Individual list, Marriage list, Fact list,
-Place list, Source list, Repository list, Address list, Address labels, Birthday & anniversary list, Count trees list,
-Duplicate list, Kinship list, Missing info list, Multimedia list, On this day, Statistics, Surname statistics, Timeline,
-WebTags list, Who was there, Task list, Research log, Research notes, Association list (individual), Association list
-(relationship), Health conditions, DNA kinship list, LDS list, CountyCheck◐, Custom report◐ (field list instead of a drag-and-drop designer).
-
-| Publish | Dzinde | Notes |
-|---|---|---|
-| Publisher (books: title page, TOC, report + text chapters) | ✅ | |
-| HTML website | ✅ | static site; living privatized |
-| Interactive large-chart editor (move boxes, borders, styles — `frmScar*`) | ◐ | charts are generated SVG; no per-box manual editing |
-
-## Settings
-Display (theme, text size, 7 date formats, name formats, surname caps), General, Folders, Preparer, Color names & 10 color sets,
-LDS toggle, WebSearch providers — ✅. Program language selection — ✗ (English UI only).
-
-## Application shell
-Native desktop app on macOS, Windows and Linux (like RootsMagic's own app) — ✅ via pywebview: OS menu bar with
-every command, native open/save/folder dialogs, print, remembered window size, `.rmtree` "Open with" registration.
-Not done: re-opening a file double-clicked while the macOS app is already running (only at launch), code signing.
-
-## File format
-Dzinde’s database **is** the RootsMagic 11 schema (all 32 tables, `RMNOCASE` collation, `UTCModDate` as Delphi time,
-groups as ID ranges, citation quality `~~~`/`OPD`, source/citation `Fields` XML, template `FieldDefs` XML).
-Two encodings are implemented from community documentation and are **not yet verified** against RootsMagic’s own code
-(tracked as REA unknowns): the 24-character `Date` string / 64-bit `SortDate` packing, and the IDs of built-in fact types
-outside 1–39 / 300–311. Files written by Dzinde are internally consistent; please keep backups before editing RootsMagic files.
+## Not proven yet
+- RootsMagic opening a tree that Dzinde has edited.
+- The IDs of built-in fact types outside 1–39 and 300–311, and some rare date forms. They were worked out from community documentation.

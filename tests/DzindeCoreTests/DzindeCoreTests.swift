@@ -602,7 +602,7 @@ extension DzindeCoreTests {
         }
     }
 
-    /// Trees made by the Python Dzinde store settings this app doesn't model; saving must keep them.
+    /// Trees made by version 1 store settings this app doesn't model; saving must keep them.
     func testSavingSettingsKeepsKeysFromOtherApps() throws {
         let db = try GenealogyDatabase.create(at: tempFile("py.rmtree").path)
         defer { db.close() }
@@ -632,7 +632,7 @@ extension DzindeCoreTests {
         XCTAssertEqual(try db.connection.query("SELECT Name FROM SourceTable ORDER BY Name;").map { $0.string("Name") }, rootsMagicOrder)
     }
 
-    /// Indexes written in another order (as earlier builds and the Python app did) are rebuilt once, on open.
+    /// Indexes written in another order (as earlier builds and version 1 did) are rebuilt once, on open.
     func testOldIndexOrderIsRebuiltOnce() throws {
         let path = tempFile("old.rmtree").path
         try GenealogyDatabase.create(at: path).close()

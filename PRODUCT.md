@@ -31,6 +31,8 @@ Unlike RootsMagic (feature-deep but trapped in an antiquated, dialog-heavy UI) a
 
 ## Capabilities and Constraints
 
+This is the intended scope. [FEATURES.md](FEATURES.md) says what the app does today.
+
 - **Database & File Format:** Native read/write compatibility with the 32-table RootsMagic 11 `.rmtree` SQLite schema (including custom `RMNOCASE` collation, 24-character genealogical `Date` / 64-bit `SortDate` encoding, `UTCModDate` Delphi timestamps, source/citation `Fields` XML, group ID ranges, and `ConfigTable` settings).
 - **Interchange Formats:** GEDCOM 5.5.1 / 7.0 import & export (with privacy controls for living and private records), Gramps `.gramps` / `.gpkg` XML import & export, and `.rmbackup` backup/restore.
 - **Gramps-Inspired Strengths:** Hierarchical historical places (enclosed-by chains and historical naming), reusable notes and color-coded tags across records, rich interactive visual views (Pedigree, Family Group, Fan Chart, Descendants, Lifespan Timeline, Map), and customizable dashboard widgets on Home.
@@ -43,12 +45,13 @@ Unlike RootsMagic (feature-deep but trapped in an antiquated, dialog-heavy UI) a
 
 - **Name:** Dzinde ("main root" in Shona).
 - **Existing Mark:** [packaging/icon.png](packaging/icon.png) — deep forest-green rounded icon featuring a clean white stylized branching root/tree silhouette.
-- **Anti-Reference:** Explicitly rejects legacy 1990s/2000s genealogy UI clutter (dense modal cascades, nested toolbars, cramped gray forms, non-native webview chrome) as seen in the existing web prototype and incumbent desktop tools.
+- **Anti-Reference:** Explicitly rejects legacy 1990s/2000s genealogy UI clutter (dense modal cascades, nested toolbars, cramped gray forms, non-native webview chrome) as seen in version 1 and incumbent desktop tools.
 
 ## Evidence on Hand
 
-- Existing Python/SQLite reference engine and test suite: `dzinde/*.py`, `tests/test_*.py` (100% RootsMagic 11 schema and 51 reports reference).
-- Feature parity inventory: `FEATURES.md`.
+- Swift engine and its tests: `Sources/DzindeCore`, `tests/DzindeCoreTests`.
+- Version 1, the earlier Python app with a web interface, for features not rebuilt yet (such as the other 41 reports): commit `70d39f6`.
+- What works today, compared with RootsMagic 11: `FEATURES.md`.
 - Sample genealogy dataset: `samples/hartwell.ged` (multi-generational Hartwell family with births, deaths, immigration, occupations, places with coordinates, notes, sources, citations, repositories, alternate names).
 - Reference application disk images in workspace: `RootsMagic-11.dmg`, `Gramps-Arm-6.0.8-1.dmg`.
 - Existing brand icon: `packaging/icon.png`.
