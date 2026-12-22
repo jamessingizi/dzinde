@@ -646,14 +646,15 @@ public enum GEDCOMCodec {
         line(1, "NAME", preparer.nilIfEmpty ?? "Dzinde Researcher")
 
         for p in tree.people where exportedPeople.contains(p.int("PersonID")) {
-            let pid = p.int("PersonID"), owner = TreeSnapshot.Owner(.person, pid), names = tree.names[pid] ?? []
+            let pid = p.int("PersonID"), owner = TreeSnapshot.Owner(.person, pid)
+            let names = (tree.names[pid] ?? []).filter { keepPrivate || !$0.bool("IsPrivate") }
             lines.append("0 @I\(pid)@ INDI")
             let sex = [0: "M", 1: "F"][p.int("Sex")] ?? "U"
             if livingPeople.contains(pid) {
                 line(1, "NAME", "Living /\(names.first?.string("Surname") ?? "")/")
                 line(1, "SEX", sex)
             } else {
-                for n in names where keepPrivate || !n.bool("IsPrivate") {
+                for n in names {
                     let suffix = n.string("Suffix")
                     line(1, "NAME", "\(n.string("Given")) /\(n.string("Surname"))/\(suffix.isEmpty ? "" : " \(suffix)")".trimmingCharacters(in: .whitespaces))
                     for (tag, column) in [("NPFX", "Prefix"), ("GIVN", "Given"), ("NICK", "Nickname"), ("SURN", "Surname"), ("NSFX", "Suffix")] { field(2, tag, n.string(column)) }
@@ -680,7 +681,7 @@ public enum GEDCOMCodec {
                 emitCitations(1, owner)
                 emitMedia(1, owner)
             }
-            for c in tree.parentsOf[pid] ?? [] where exportedFamilies.contains(c.int("FamilyID")) {
+            for c in tree.parentsOf[pid] ?? [] where exportedFamilies.contains(c.int("FamilyID")) && (keepPrivate || !c.bool("IsPrivate")) {
                 pointer(1, "FAMC", "F\(c.int("FamilyID"))")
                 guard let kind = ChildRelationship(rawValue: c.int("RelFather")), kind != .birth else { continue }
                 if !is7 { line(2, "PEDI", kind.label.lowercased()) }
@@ -692,7 +693,7 @@ public enum GEDCOMCodec {
 
         for f in families {
             let fid = f.int("FamilyID"), couple = [f.int("FatherID"), f.int("MotherID")], owner = TreeSnapshot.Owner(.family, fid)
-            let kids = (tree.childrenOf[fid] ?? []).filter { exportedPeople.contains($0.int("ChildID")) }
+            let kids = (tree.childrenOf[fid] ?? []).filter { exportedPeople.contains($0.int("ChildID")) && (keepPrivate || !$0.bool("IsPrivate")) }
             if exportedPeople.isDisjoint(with: couple) && kids.isEmpty { continue }
             lines.append("0 @F\(fid)@ FAM")
             if exportedPeople.contains(couple[0]) { pointer(1, "HUSB", "I\(couple[0])") }

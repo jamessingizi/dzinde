@@ -255,6 +255,8 @@ public enum GrampsCodec {
         var notes: [String: (id: Int, text: String, isPrivate: Bool)] = [:]
         var places: [String: (id: Int, name: String)] = [:]
         var media: [String: Int] = [:]
+        var mediaText: [String: String] = [:], privateMedia = Set<String>()
+        var privatePlaces: [String: String] = [:], privateRepositories: [String: String] = [:]
         var repositories: [String: Int] = [:]
         var sources: [String: Int] = [:]
         var citations: [String: ImportedCitation] = [:]
@@ -293,7 +295,15 @@ public enum GrampsCodec {
         /// Notes, media, tags, web links and (for records that can have them) citations.
         func attach(_ node: XMLElementNode, to owner: OwnerType, _ id: Int, cites: Bool = true) throws {
             for h in node.links("noteref") { if let n = notes[h] { try db.linkReusableNote(noteID: n.id, ownerType: owner, ownerID: id) } }
-            for (i, h) in node.links("objref").enumerated() { if let m = media[h] { try db.linkMedia(mediaID: m, ownerType: owner, ownerID: id, isPrimary: i == 0) } }
+            var hasPhoto = false
+            for r in node.all("objref") {
+                guard let h = r.link else { continue }
+                if r.isPrivate || privateMedia.contains(h) { try keepPrivate([mediaText[h] ?? ""], on: (owner, id)) }
+                else if let m = media[h] {
+                    try db.linkMedia(mediaID: m, ownerType: owner, ownerID: id, isPrimary: !hasPhoto)
+                    hasPhoto = true
+                }
+            }
             for h in node.links("tagref") { if let t = tags[h] { try db.assignTag(t, to: owner, ownerID: id) } }
             for u in node.all("url") {
                 let href = u.attrs["href"] ?? ""
@@ -327,10 +337,20 @@ public enum GrampsCodec {
 
             let basePath = root.first("header")?.value("mediapath") ?? ""
             let folder = basePath.hasPrefix("/") && FileManager.default.fileExists(atPath: basePath) ? URL(fileURLWithPath: basePath) : mediaFolder
+            let linkedMedia = Set([("people", "person"), ("families", "family"), ("events", "event"), ("places", "placeobj"), ("sources", "source")]
+                .flatMap { root.records($0.0, $0.1) }.flatMap { $0.links("objref") })
             for o in root.records("objects", "object") {
                 guard let h = o.attrs["handle"], let file = o.first("file"), let src = file.attrs["src"], !src.isEmpty else { continue }
                 let key = src.split(separator: "/").filter { $0 != "." && $0 != ".." }.joined(separator: "/")
-                media[h] = try db.addMedia(filePath: unpacked[key] ?? locateMedia(src, near: folder), caption: file.attrs["description"] ?? "",
+                let path = unpacked[key] ?? locateMedia(src, near: folder)
+                mediaText[h] = lines(["Media: \(file.attrs["description"]?.nilIfEmpty ?? (src as NSString).lastPathComponent)", path])
+                if o.isPrivate { // photos can't be marked private, so attach() keeps where it is in a private note instead
+                    privateMedia.insert(h)
+                    mediaText[h] = lines([mediaText[h] ?? "", text(of: o)] + attributes(o) + privateAttributes(o))
+                    if !linkedMedia.contains(h) { try keepPrivate([mediaText[h] ?? ""]) }
+                    continue
+                }
+                media[h] = try db.addMedia(filePath: path, caption: file.attrs["description"] ?? "",
                                            mediaType: .guess(file: src, mimeType: file.attrs["mime"] ?? ""), date: date(in: o),
                                            description: lines([text(of: o)] + attributes(o)))
                 try keepPrivate(privateAttributes(o), on: (.media, media[h] ?? 0))
@@ -339,11 +359,15 @@ public enum GrampsCodec {
 
             let placeNodes = root.records("places", "placeobj")
             let placeByHandle = Dictionary(placeNodes.map { ($0.attrs["handle"] ?? "", $0) }, uniquingKeysWith: { a, _ in a })
-            func fullName(_ handle: String, depth: Int = 0) -> String {
+            /// Leaves out the names of private places unless `all`.
+            func fullName(_ handle: String, depth: Int = 0, all: Bool = false) -> String {
                 guard depth < 12, let p = placeByHandle[handle] else { return "" }
+                if p.isPrivate && !all { return p.links("placeref").first.map { fullName($0, depth: depth + 1) } ?? "" }
                 let own = p.first("pname")?.attrs["value"]?.nilIfEmpty
-                guard let parent = p.links("placeref").first.map({ fullName($0, depth: depth + 1) }), !parent.isEmpty else {
-                    return p.value("ptitle").nilIfEmpty ?? own ?? "Unnamed place"
+                guard let parent = p.links("placeref").first.map({ fullName($0, depth: depth + 1, all: all) }), !parent.isEmpty else {
+                    // A full title can spell out a private place above this one.
+                    let title = p.value("ptitle").nilIfEmpty
+                    return (p.links("placeref").isEmpty ? title ?? own : own) ?? "Unnamed place"
                 }
                 let short = own ?? p.value("ptitle").nilIfEmpty ?? "Unnamed place"
                 return short == parent || short.hasSuffix(", " + parent) ? short : "\(short), \(parent)"
@@ -352,6 +376,13 @@ public enum GrampsCodec {
                 guard let h = p.attrs["handle"] else { continue }
                 let coord = p.first("coord")
                 let full = fullName(h)
+                if p.isPrivate { // events keep the nearest place that isn't private, with the real one in a private note
+                    let real = fullName(h, all: true)
+                    privatePlaces[h] = real
+                    if !full.isEmpty { places[h] = (try db.getOrCreatePlace(full), full) }
+                    try keepPrivate(["Place: \(real)", coord.map { "\($0.attrs["lat"] ?? ""), \($0.attrs["long"] ?? "")" } ?? "", text(of: p)] + p.links("objref").compactMap { mediaText[$0] } + p.all("url").map { $0.attrs["href"] ?? "" })
+                    continue
+                }
                 let id = try db.getOrCreatePlace(full, latitude: coord?.attrs["lat"].flatMap(Double.init), longitude: coord?.attrs["long"].flatMap(Double.init),
                                                  category: p.attrs["type"] ?? "")
                 places[h] = (id, full)
@@ -361,7 +392,7 @@ public enum GrampsCodec {
                 report.places += 1
             }
             for p in placeNodes {
-                guard let h = p.attrs["handle"], let place = places[h] else { continue }
+                guard !p.isPrivate, let h = p.attrs["handle"], let place = places[h] else { continue }
                 let parent = p.links("placeref").compactMap { places[$0]?.id }.first { $0 != place.id } ?? 0
                 try db.upsertPlaceHierarchy(placeID: place.id, parentPlaceID: parent, category: p.attrs["type"] ?? "",
                                             historicalNames: p.all("pname").dropFirst().compactMap { $0.attrs["value"] })
@@ -369,10 +400,17 @@ public enum GrampsCodec {
 
             for r in root.records("repositories", "repository") {
                 guard let h = r.attrs["handle"] else { continue }
-                let a = r.first("address")
+                if r.isPrivate {
+                    privateRepositories[h] = lines(["Repository: \(r.value("rname"))"] + r.all("address").flatMap { a in ["street", "city", "state", "postal", "country", "phone"].map(a.value) }
+                        + r.all("url").map { $0.attrs["href"] ?? "" } + [text(of: r)])
+                    continue
+                }
+                let a = r.all("address").first { !$0.isPrivate }
                 repositories[h] = try db.saveAddress(
                     name: r.value("rname").nilIfEmpty ?? "Repository", street1: a?.value("street") ?? "", city: a?.value("city") ?? "", state: a?.value("state") ?? "",
-                    zip: a?.value("postal") ?? "", country: a?.value("country") ?? "", phone: a?.value("phone") ?? "", url: r.first("url")?.attrs["href"] ?? "", note: text(of: r))
+                    zip: a?.value("postal") ?? "", country: a?.value("country") ?? "", phone: a?.value("phone") ?? "", url: r.all("url").first { !$0.isPrivate }?.attrs["href"] ?? "", note: text(of: r))
+                try keepPrivate(r.all("address").filter(\.isPrivate).flatMap { a in ["street", "city", "state", "postal", "country", "phone"].map(a.value) }
+                    + r.all("url").filter(\.isPrivate).map { $0.attrs["href"] ?? "" }, on: (.repository, repositories[h] ?? 0))
             }
 
             let templates = try db.allSourceTemplates()
@@ -393,7 +431,9 @@ public enum GrampsCodec {
                 try attach(s, to: .source, id)
                 try keepPrivate(privateAttributes(s, "srcattribute"), on: (.source, id))
                 for r in s.all("reporef") {
-                    if let a = r.link.flatMap({ repositories[$0] }) { try db.linkRepository(addressID: a, sourceID: id, callNumber: r.attrs["callno"] ?? "") }
+                    guard let h = r.link else { continue }
+                    if let hidden = privateRepositories[h] { try keepPrivate([hidden, r.attrs["callno"] ?? ""], on: (.source, id)) }
+                    else if let a = repositories[h] { try db.linkRepository(addressID: a, sourceID: id, callNumber: r.attrs["callno"] ?? "") }
                 }
                 report.sources += 1
             }
@@ -420,7 +460,7 @@ public enum GrampsCodec {
                     isPrivate: e.isPrivate || ref.isPrivate, proof: ProofLevel.allCases.first { $0.label == proof } ?? .none)
                 try attach(e, to: .event, id)
                 try attach(ref, to: .event, id)
-                try keepPrivate(privateAttributes(e) + privateAttributes(ref), on: (.event, id))
+                try keepPrivate((e.links("place").first.flatMap { privatePlaces[$0] }.map { ["Place: \($0)"] } ?? []) + privateAttributes(e) + privateAttributes(ref), on: (.event, id))
                 if factOfEvent[h] == nil { factOfEvent[h] = (id, type) }
                 report.events += 1
             }
@@ -443,6 +483,7 @@ public enum GrampsCodec {
                     let nameID: Int
                     if n === main {
                         nameID = try db.primaryNameRow(for: id)?.int("NameID") ?? 0
+                        if n.isPrivate { try db.connection.update(table: "NameTable", primaryKey: "NameID", id: Int64(nameID), values: ["IsPrivate": .int(1)]) }
                         let note = text(of: n)
                         if !note.isEmpty { try db.connection.update(table: "NameTable", primaryKey: "NameID", id: Int64(nameID), values: ["Note": .text(note)]) }
                     } else {
@@ -497,7 +538,7 @@ public enum GrampsCodec {
                 for c in f.all("childref") {
                     guard let child = c.link.flatMap({ people[$0] }) else { continue }
                     func relation(_ key: String) -> ChildRelationship { relationships.first { $0.value == c.attrs[key] }?.key ?? .birth }
-                    try db.linkChild(familyID: id, childID: child, relFather: relation("frel"), relMother: relation("mrel"))
+                    try db.linkChild(familyID: id, childID: child, relFather: relation("frel"), relMother: relation("mrel"), isPrivate: c.isPrivate)
                 }
                 for r in f.all("eventref") { try addFact(r, to: .family, id) }
                 for a in f.all("attribute") {
@@ -527,8 +568,8 @@ public enum GrampsCodec {
             let linked = Set(try db.connection.query("SELECT DISTINCT NoteID FROM DzindeNoteLinkTable;").map { $0.int("NoteID") })
             warn((notes.values.filter(\.isPrivate).map(\.id) + keptPrivate).filter { !linked.contains($0) }.count, "private note was kept in Notes & Tags without a link to its record.",
                  "private notes were kept in Notes & Tags without links to their records.")
-            let privateLinks = root.records("people", "person").flatMap { $0.all("objref") } + root.records("families", "family").flatMap { $0.all("objref") + $0.all("childref") }
-            warn(privateLinks.filter(\.isPrivate).count, "private link to a photo or child was imported as an ordinary link.", "private links to photos or children were imported as ordinary links.")
+            let hidden = privateMedia.count + privatePlaces.count + privateRepositories.count
+            warn(hidden, "private photo, place or repository was kept as a private note.", "private photos, places or repositories were kept as private notes.")
             warn(skippedOrdinances, "temple ordinance was left out.", "temple ordinances were left out.")
         }
         _ = try AnalysisTools.setLivingFlags(in: db, only: Set(people.values))
@@ -674,7 +715,7 @@ public enum GrampsCodec {
             b += (familyRefs[id] ?? []) + mediaRefs(owner)
             for c in tree.childrenOf[id] ?? [] where known.contains(c.int("ChildID")) {
                 func label(_ column: String) -> String { ChildRelationship(rawValue: c.int(column)).map { relationships[$0] ?? $0.label } ?? "Unknown" }
-                b.append("      <childref hlink=\"_P\(c.int("ChildID"))\" mrel=\"\(label("RelMother"))\" frel=\"\(label("RelFather"))\"/>")
+                b.append("      <childref hlink=\"_P\(c.int("ChildID"))\"\(c.bool("IsPrivate") ? " priv=\"1\"" : "") mrel=\"\(label("RelMother"))\" frel=\"\(label("RelFather"))\"/>")
             }
             b += noteRefs(f.string("Note"), owner, "F\(id)") + citationRefs(owner) + tagRefs(owner)
             return (b + ["    </family>"]).joined(separator: "\n")

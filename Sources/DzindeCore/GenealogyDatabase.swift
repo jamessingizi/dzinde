@@ -900,7 +900,7 @@ public final class GenealogyDatabase: @unchecked Sendable {
         return isFemale ? try addFamily(fatherID: spouseID, motherID: personID) : try addFamily(fatherID: personID, motherID: spouseID)
     }
 
-    public func linkChild(familyID: Int, childID: Int, relFather: ChildRelationship = .birth, relMother: ChildRelationship = .birth) throws {
+    public func linkChild(familyID: Int, childID: Int, relFather: ChildRelationship = .birth, relMother: ChildRelationship = .birth, isPrivate: Bool = false) throws {
         try connection.transaction {
             if try connection.queryOne("SELECT 1 FROM ChildTable WHERE FamilyID=? AND ChildID=?;", [.int(Int64(familyID)), .int(Int64(childID))]) != nil {
                 return
@@ -912,7 +912,7 @@ public final class GenealogyDatabase: @unchecked Sendable {
                 "RelFather": .int(Int64(relFather.rawValue)),
                 "RelMother": .int(Int64(relMother.rawValue)),
                 "ChildOrder": .int(Int64(order)),
-                "IsPrivate": .int(0),
+                "IsPrivate": .int(isPrivate ? 1 : 0),
                 "ProofFather": .int(0),
                 "ProofMother": .int(0),
                 "Note": .text("")

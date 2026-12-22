@@ -420,6 +420,43 @@ extension DzindeCoreTests {
         XCTAssertThrowsError(try GEDCOMCodec.importText("Dear diary,\nnothing happened.", into: db))
     }
 
+    func testPrivateGrampsRecordsWithNoFlagHereBecomePrivateNotes() throws {
+        let person = { (h: String, extra: String) in "<person handle=\"\(h)\" id=\"\(h)\"><gender>M</gender><name type=\"Birth Name\"><first>\(h)</first><surname>Moyo</surname></name><eventref hlink=\"e1\" role=\"Primary\"/>\(extra)</person>" }
+        let xml = """
+        <?xml version="1.0" encoding="UTF-8"?><database xmlns="http://gramps-project.org/xml/1.7.2/"><header/>
+        <events><event handle="e1" id="E1"><type>Birth</type><dateval val="1850"/><place hlink="l2"/></event></events>
+        <people>\(person("Dad", "<objref hlink=\"o1\"/><objref hlink=\"o2\" priv=\"1\"/><objref hlink=\"o3\"/>"))\(person("Kid", ""))\(person("Other", ""))
+        <person handle="Alias" id="A"><gender>F</gender><name type="Birth Name" priv="1"><first>Hushname</first><surname>Hushsurname</surname></name><eventref hlink="e1" role="Primary"/></person></people>
+        <families><family handle="f1" id="F1"><father hlink="Dad"/><childref hlink="Kid" priv="1"/><childref hlink="Other"/></family></families>
+        <sources><source handle="s1" id="S1"><stitle>Letters</stitle><reporef hlink="r1"/><reporef hlink="r2"/></source></sources>
+        <places><placeobj handle="l1" id="L1" type="Country"><pname value="Zimbabwe"/></placeobj><placeobj handle="l2" id="L2" priv="1" type="Farm"><pname value="Hush Farm"/><placeref hlink="l1"/></placeobj><placeobj handle="l3" id="L3" type="Building"><ptitle>Barn, Hush Yard</ptitle><pname value="Barn"/><placeref hlink="l4"/></placeobj><placeobj handle="l4" id="L4" priv="1" type="Farm"><pname value="Hush Yard"/><objref hlink="o2"/></placeobj></places>
+        <objects><object handle="o1" id="O1" priv="1"><file src="hush1.jpg" mime="image/jpeg" description="Hush one"/></object><object handle="o2" id="O2"><file src="two.jpg" mime="image/jpeg" description="Shared two"/></object>
+        <object handle="o3" id="O3"><file src="three.jpg" mime="image/jpeg" description="Open three"/></object></objects>
+        <repositories><repository handle="r1" id="R1" priv="1"><rname>Hush Archive</rname></repository><repository handle="r2" id="R2"><rname>Open Archive</rname><url priv="1" href="https://hush.example"/></repository></repositories></database>
+        """
+        let db = try GenealogyDatabase.create(at: tempFile("flags.rmtree").path)
+        defer { db.close() }
+        try GrampsCodec.importXMLData(Data(xml.utf8), into: db)
+        let people = Dictionary(uniqueKeysWithValues: try db.allPeople().map { ($0.given, $0.id) })
+        let dad = try XCTUnwrap(people["Dad"]), kid = try XCTUnwrap(people["Kid"])
+        let detail = try db.personDetail(dad)
+        XCTAssertEqual(detail.media.map(\.caption), ["Open three"], "Neither the private photo nor the private link is an ordinary one")
+        XCTAssertEqual(try db.personDetail(kid).parents.count, 1, "The app still shows a private child link")
+        XCTAssertEqual(try db.allPlaces().map(\.name).filter { $0.contains("Hush") }, [])
+        let kept = try db.allReusableNotes().filter(\.isPrivate).map(\.body).joined(separator: "|")
+        for part in ["Hush one", "Shared two", "Hush Farm", "Hush Archive", "https://hush.example"] { XCTAssertTrue(kept.contains(part), "Lost \(part)") }
+
+        for version in ["5.5.1", "7.0"] {
+            var options = GEDCOMExportOptions(privatizeLiving: true)
+            if version == "7.0" { options.version = .v7 }
+            let text = try GEDCOMCodec.export(from: db, options: options)
+            XCTAssertFalse(text.lowercased().contains("hush"), version)
+            XCTAssertTrue(text.contains("Zimbabwe") && text.contains("Open Archive"), version)
+            XCTAssertFalse(text.contains("CHIL @I\(kid)@"), version)
+            XCTAssertEqual(text.components(separatedBy: "FAMC @").count, 2, "Only the open child link, \(version)")
+        }
+    }
+
     func testGrampsEventTitlesStayOutOfTheStory() throws {
         let db = try GenealogyDatabase.create(at: tempFile("story.rmtree").path)
         defer { db.close() }
