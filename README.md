@@ -1,62 +1,68 @@
 # Dzinde
 
-A local, private genealogy application modelled feature-for-feature on RootsMagic 11, reading and writing the same
-`.rmtree` SQLite database format. No dependencies beyond Python 3.10+ (standard library only) and a web browser.
+Dzinde ("main root" in Shona) is a private family history app for the Mac. It opens and edits RootsMagic trees
+(`.rmtree`) directly, and imports and exports GEDCOM and Gramps files. Your tree stays on your Mac.
+
+- **See your family:** pedigree, family, fan chart, descendants, timeline and map.
+- **Record it properly:** facts with sources and certainty, several names per person, photos, shared notes, tags and research tasks.
+- **Check it:** possible problems, duplicate people and merging, text clean-up, a relationship calculator.
+- **Share it safely:** ten printable reports, with switches to hide living people's details and leave out private records.
+- **Change your mind:** undo and redo for every edit.
+
+[FEATURES.md](FEATURES.md) lists what works, what doesn't yet, and how it compares with RootsMagic 11.
+
+## Install
+
+Dzinde needs macOS 14 or later. There is no ready-made download of version 2 yet, so build it (you need Xcode, with Swift 6):
 
 ```sh
-python3 run.py                      # opens http://127.0.0.1:8642 in your browser
-python3 run.py "~/Dzinde/My Family.rmtree" --port 9000 --no-browser
+packaging/macos.sh                       # builds dist/mac/Dzinde.app
+cp -R dist/mac/Dzinde.app /Applications/ # quit Dzinde first, and remove an older copy
 ```
 
-### Desktop app (macOS, Windows, Linux)
-The same app in a native window with a real menu bar and native file dialogs:
+The app is signed for the Mac that built it. To give it to other people, sign it with a Developer ID and notarize it.
+
+**Windows and Linux:** version 2 is Mac only for now. [Version 1.0.0](https://github.com/jamessingizi/dzinde/releases/tag/v1.0.0),
+the earlier Python app, has installers for both, but it is no longer developed. Those installers don't have a later
+security fix, so use them only with files you trust. The fixed source is at commit
+[`70d39f6`](https://github.com/jamessingizi/dzinde/tree/70d39f6).
+
+## Start
+
+Create a tree, open an `.rmtree` or `.rmbackup` file, import a `.ged`, `.gramps` or `.gpkg` file, or open the sample tree.
+New trees are kept in the `Dzinde` folder in your home folder. **Help › Dzinde Help** (⌘?) is a searchable guide to
+everything; its text is [Manual.md](Sources/DzindeMac/Resources/Manual.md).
+
+**Using RootsMagic too?** Opening a tree in RootsMagic after editing it in Dzinde hasn't been tested. Back up first, and
+don't have the tree open in both at once.
+
+## Privacy and network
+
+Dzinde has no account, server or tracking. It uses the internet only for:
+
+- the map, which loads from Apple Maps
+- **Find on Map**, which sends the place name to Apple
+- **Search the web**, which opens a site such as FamilySearch with the person's name and dates
+- links you click
+
+## Develop
+
 ```sh
-pip install pywebview               # Linux: pip install "pywebview[qt]"
-python3 run.py --desktop [file.rmtree]
+swift build
+swift test
 ```
-Installers are built by `.github/workflows/desktop.yml` (push a `v*` tag or run it from the Actions tab):
-`Dzinde-macOS-arm64.dmg` / `-x86_64.dmg`, `Dzinde-<version>-setup.exe`, `Dzinde-x86_64.AppImage`.
-To build locally (only for the OS you're on): `pip install pyinstaller pillow pywebview && pyinstaller packaging/dzinde.spec`.
-The builds are unsigned: on macOS right-click › Open the first time (or System Settings › Privacy & Security ›
-Open Anyway); on Windows choose *More info › Run anyway*. Windows needs the Edge WebView2 runtime (built into
-Windows 10/11).
 
-First run: **Import a GEDCOM** (try `samples/hartwell.ged`) or **Create a new file**. Files live in `~/Dzinde` by default
-(Settings › Folders). App config: `~/.dzinde/config.json`.
-
-Press **F2** for the command palette (every menu command), **F1** for keyboard shortcuts
-(Ctrl+Shift+S/P/C/I add spouse/parents/child/individual, Ctrl+1…6 views, Ctrl+S find person, Ctrl+P print…).
-
-## What’s inside
 | Path | Purpose |
 |---|---|
-| `dzinde/db.py` | RootsMagic-11 schema, `RMNOCASE` collation, seed fact types/roles/association types/templates |
-| `dzinde/rmdate.py` | genealogical date parsing, RM `Date`/`SortDate` encoding, formatting, ages |
-| `dzinde/templates.py` | sentence & source-template language |
-| `dzinde/model.py` | people, families, facts, names, places, sources, citations, media, groups, sentences |
-| `dzinde/gedcom.py` | GEDCOM import (UTF-8/ANSEL/ANSI) and export (privacy options) |
-| `dzinde/tools.py` | relationships, kinship, duplicates/merge, problem list, DataClean, search/replace, DB tools, backup |
-| `dzinde/reports.py` | the 51 reports and charts (HTML/SVG) |
-| `dzinde/website.py` | static family-history website |
-| `dzinde/server.py` | localhost JSON API + static UI |
-| `dzinde/desktop.py` | native window, menu bar and file dialogs (pywebview) |
-| `packaging/` | PyInstaller spec, icon, Windows installer (Inno Setup), Linux AppImage script |
-| `web/` | browser UI (plain ES modules, no build step) |
-| `FEATURES.md` | parity matrix against RootsMagic 11 |
+| `Sources/DzindeCore` | The engine: file format, dates, sources, GEDCOM, Gramps, reports, checks and undo. No AppKit, so other platforms can use it |
+| `Sources/DzindeMac` | The SwiftUI app and the user guide |
+| `tests/DzindeCoreTests` | Tests |
+| `packaging/macos.sh` | Builds and signs the app |
+| `samples/hartwell.ged` | Sample family |
+| [PRODUCT.md](PRODUCT.md), [DESIGN.md](DESIGN.md) | Who it's for, and how it looks |
 
-## Tests
-```sh
-for t in tests/test_*.py; do python3 $t; done
-```
-Covers dates, schema, people/families/sentences, citations/templates, groups, GEDCOM round-trip & privacy, tools,
-all 51 reports, the HTTP API (including the CSRF/DNS-rebinding guards), and the desktop shell (when pywebview is installed).
-
-## Privacy & network
-The server listens on 127.0.0.1 only and rejects cross-site requests. Nothing leaves your machine except when you
-choose to: geocoding/gazetteer (OpenStreetMap Nominatim), map tiles and the Leaflet library (unpkg/OpenStreetMap),
-and WebSearch links you open.
+A pull request or a push to `main` runs the tests. A `v*` tag also builds the app and publishes a GitHub release.
 
 ## RootsMagic templates
-RootsMagic’s 415-template source library is copyrighted, so it is not bundled. If you own RootsMagic, import it:
-Sources › Templates… › *Import RootsMagic template library* and choose
-`RootsMagic 11.app/Contents/MacOS/rootsmagic.st`. Opening any `.rmtree` made by RootsMagic also brings its templates.
+
+RootsMagic's source templates are copyrighted, so they aren't included. Trees made by RootsMagic bring their own, and those work in Dzinde.
