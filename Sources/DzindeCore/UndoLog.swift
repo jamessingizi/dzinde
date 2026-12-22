@@ -17,7 +17,8 @@ extension GenealogyDatabase {
         func plain(_ name: String) -> Bool { name.wholeMatch(of: /[A-Za-z_][A-Za-z0-9_]*/) != nil }
         for table in tables.map({ $0.string("name") }) where plain(table) {
             let info = try connection.query("PRAGMA main.table_info(\"\(table)\");")
-            guard info.allSatisfy({ plain($0.string("name")) }) else { continue }
+            // A column called rowid would stand in for the real one below, and could hold text instead of a number.
+            guard info.allSatisfy({ plain($0.string("name")) && $0.string("name").lowercased() != "rowid" }) else { continue }
             let keys = info.filter { $0.int("pk") > 0 }
             // An INTEGER PRIMARY KEY is the rowid itself, which is restored anyway; listing it twice is ambiguous.
             let rowidAlias = keys.count == 1 && keys[0].string("type").uppercased() == "INTEGER" ? keys[0].string("name") : nil
@@ -49,7 +50,7 @@ extension GenealogyDatabase {
         let statements = try connection.query("SELECT sql FROM temp.dz_undo WHERE seq > ? AND seq <= ? ORDER BY seq DESC;", range)
         let start = try undoPosition()
         try connection.transaction {
-            for row in statements { try connection.execute(row.string("sql")) }
+            for row in statements { try connection.run(row.string("sql")) } // run() takes one statement; execute() would take several
             try connection.run("DELETE FROM temp.dz_undo WHERE seq > ? AND seq <= ?;", range)
         }
         return (start, try undoPosition())

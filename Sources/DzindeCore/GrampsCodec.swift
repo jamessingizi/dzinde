@@ -13,8 +13,13 @@ public enum GrampsCodec {
         return inflated(data, windowBits: 16 + MAX_WBITS) ?? data
     }
 
-    /// zlib inflate. `windowBits` picks the wrapper: 16 + MAX_WBITS for gzip, -MAX_WBITS for raw deflate (zip). Nil when damaged.
-    static func inflated(_ data: Data, windowBits: Int32) -> Data? {
+    /// The most one file may unpack to. A few megabytes of zeros can otherwise fill all memory.
+    static let maxUnpacked = 2 << 30
+
+    /// zlib inflate. `windowBits` picks the wrapper: 16 + MAX_WBITS for gzip, -MAX_WBITS for raw deflate (zip).
+    /// Nil when damaged, or when it unpacks to more than `limit` bytes.
+    static func inflated(_ data: Data, windowBits: Int32, limit: Int = maxUnpacked) -> Data? {
+        guard data.count <= Int(UInt32.max) else { return nil }
         var stream = z_stream()
         var status = inflateInit2_(&stream, windowBits, ZLIB_VERSION, Int32(MemoryLayout<z_stream>.size))
         guard status == Z_OK else { return nil }
@@ -37,9 +42,9 @@ public enum GrampsCodec {
                         output.append(dst.baseAddress!, count: produced)
                     }
                 }
-            } while status == Z_OK
+            } while status == Z_OK && output.count <= limit
         }
-        return status == Z_STREAM_END ? output : nil
+        return status == Z_STREAM_END && output.count <= limit ? output : nil
     }
 
     public static func gzip(_ data: Data) -> Data {
@@ -247,7 +252,7 @@ public enum GrampsCodec {
         var report = ImportReport()
 
         var tags: [String: Int] = [:]
-        var notes: [String: (id: Int, text: String)] = [:]
+        var notes: [String: (id: Int, text: String, isPrivate: Bool)] = [:]
         var places: [String: (id: Int, name: String)] = [:]
         var media: [String: Int] = [:]
         var repositories: [String: Int] = [:]
@@ -257,8 +262,9 @@ public enum GrampsCodec {
         var factOfEvent: [String: (id: Int, type: Int)] = [:]
         var skippedOrdinances = 0
 
+        /// For plain note fields, which can't be marked private. Private notes stay out; `attach` links the note itself.
         func text(of notesIn: XMLElementNode) -> String {
-            notesIn.links("noteref").compactMap { notes[$0]?.text }.filter { !$0.isEmpty }.joined(separator: "\n\n")
+            notesIn.links("noteref").compactMap { notes[$0] }.filter { !$0.isPrivate }.map(\.text).filter { !$0.isEmpty }.joined(separator: "\n\n")
         }
         func lines(_ parts: [String]) -> String { parts.filter { !$0.isEmpty }.joined(separator: "\n") }
         func attributes(_ node: XMLElementNode) -> [String] {
@@ -304,7 +310,7 @@ public enum GrampsCodec {
                 guard let h = n.attrs["handle"] else { continue }
                 let body = n.value("text")
                 let title = body.split(separator: "\n").first.map { String($0.prefix(64)) } ?? "Gramps Note"
-                notes[h] = (try db.saveReusableNote(title: title, category: n.attrs["type"] ?? "General", body: body, isPrivate: n.isPrivate), body)
+                notes[h] = (try db.saveReusableNote(title: title, category: n.attrs["type"] ?? "General", body: body, isPrivate: n.isPrivate), body, n.isPrivate)
                 report.notes += 1
             }
 
@@ -493,6 +499,9 @@ public enum GrampsCodec {
             func warn(_ count: Int, _ one: String, _ many: String) { if count > 0 { report.warnings.append(count == 1 ? "1 \(one)" : "\(count) \(many)") } }
             warn(events.keys.filter { factOfEvent[$0] == nil }.count, "event isn't attached to anyone, so it was left out.", "events aren't attached to anyone, so they were left out.")
             warn(citations.values.filter { $0.recordID == nil }.count, "citation of a photo, place or other detail was left out.", "citations of photos, places or other details were left out.")
+            let linked = Set(try db.connection.query("SELECT DISTINCT NoteID FROM DzindeNoteLinkTable;").map { $0.int("NoteID") })
+            warn(notes.values.filter { $0.isPrivate && !linked.contains($0.id) }.count, "private note was kept in Notes & Tags without a link to its record.",
+                 "private notes were kept in Notes & Tags without links to their records.")
             warn(skippedOrdinances, "temple ordinance was left out.", "temple ordinances were left out.")
         }
         _ = try AnalysisTools.setLivingFlags(in: db, only: Set(people.values))

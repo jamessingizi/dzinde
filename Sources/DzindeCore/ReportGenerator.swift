@@ -148,7 +148,7 @@ public enum ReportGenerator {
         if d.spouses.isEmpty { html += "<p class=\"meta\">None recorded</p>" }
         for sf in d.spouses {
             html += "<p><strong>\(esc(sf.spouse?.publicName(privatize: privatizeLiving) ?? "Unknown"))</strong>"
-            if let mar = sf.marriage, !mar.date.isEmpty { html += " — m. \(esc(mar.date))" }
+            if let mar = sf.marriage, !mar.date.isEmpty, !(privatizeLiving && sf.spouse?.living == true) { html += " — m. \(esc(mar.date))" }
             html += "</p>"
             if !sf.children.isEmpty {
                 html += "<ul>" + sf.children.map { "<li>\(esc($0.person.publicName(privatize: privatizeLiving))) <span class=\"meta\">\(esc($0.person.publicLifespan(privatize: privatizeLiving)))</span></li>" }.joined() + "</ul>"
@@ -190,7 +190,7 @@ public enum ReportGenerator {
             """
         }
         var html = "<div class=\"grid2\">\(partnerBox("Father / Partner 1", fam.father))\(partnerBox("Mother / Partner 2", fam.mother))</div>"
-        if let m = fam.marriage {
+        if let m = fam.marriage, !(privatizeLiving && [fam.father, fam.mother].contains { $0?.living == true }) {
             html += "<p style=\"margin-top:14px;\"><strong>Marriage:</strong> \(esc([m.date, m.place].filter { !$0.isEmpty }.joined(separator: ", ")))</p>"
         }
         html += "<h2>Children (\(fam.children.count))</h2><table><thead><tr><th>#</th><th>Name</th><th>Sex</th><th>Born</th><th>Died</th></tr></thead><tbody>"
@@ -232,7 +232,7 @@ public enum ReportGenerator {
             let hide = privatizeLiving && p.living
             let displayName = hide ? "Living \(p.surname)" : p.name
             html += "<div style=\"margin-left:\((gen - 1) * 20)px;margin-bottom:12px;\">"
-            html += "<p><strong>\(esc(number)). \(esc(displayName))</strong> \(citeBadge(p.id)) <span class=\"meta\">\(esc(hide ? "" : p.lifespanText))</span>"
+            html += "<p><strong>\(esc(number)). \(esc(displayName))</strong> \(hide ? "" : citeBadge(p.id)) <span class=\"meta\">\(esc(hide ? "" : p.lifespanText))</span>"
             if !hide, let detail = try? db.personDetail(p.id), !detail.narrativeSummary.isEmpty {
                 html += " — \(esc(detail.narrativeSummary))"
             }
@@ -240,7 +240,7 @@ public enum ReportGenerator {
             for fam in node.families {
                 if let sp = fam.spouse {
                     let spName = (privatizeLiving && sp.living) ? "Living \(sp.surname)" : sp.name
-                    html += "<p class=\"meta\">Married <strong>\(esc(spName))</strong>\(fam.marriageDate.isEmpty ? "" : " on \(esc(fam.marriageDate))")</p>"
+                    html += "<p class=\"meta\">Married <strong>\(esc(spName))</strong>\(fam.marriageDate.isEmpty || hide || (privatizeLiving && sp.living) ? "" : " on \(esc(fam.marriageDate))")</p>"
                 }
                 for (idx, child) in fam.children.enumerated() {
                     walk(child, gen: gen + 1, number: "\(number).\(idx + 1)")

@@ -280,7 +280,7 @@ enum ZipArchive {
         let out: Data?
         switch e.method {
         case 0: out = Data(packed)
-        case 8: out = GrampsCodec.inflated(packed, windowBits: -MAX_WBITS)
+        case 8: out = GrampsCodec.inflated(packed, windowBits: -MAX_WBITS, limit: min(e.size, GrampsCodec.maxUnpacked))
         default: throw DzindeError.importFailed("“\(e.name)” is compressed in a way Dzinde can't read.")
         }
         guard let out, out.count == e.size,

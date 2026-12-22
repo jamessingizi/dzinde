@@ -190,6 +190,20 @@ final class DzindeCoreTests: XCTestCase {
             let html = try ReportGenerator.render(reportID: id, db: db, personID: living, privatizeLiving: true)
             XCTAssertFalse(html.contains("Rudo") || html.contains("1990"), "\(id) names a living person")
         }
+
+        // From the other side too: a dead husband's reports mustn't date his marriage to her or cite her sources.
+        let husband = try db.addPerson(given: "Farai", surname: "Dube", sex: .male, birthDate: "1940", deathDate: "2020", living: false)
+        let second = try db.linkSpouse(personID: living, spouseID: husband)
+        try db.addFact(ownerType: .family, ownerID: second, factTypeID: 300, date: "3 Mar 1999", place: "Mutare")
+        let child = try db.addPerson(given: "Chipo", surname: "Dube", sex: .female, living: true)
+        try db.linkChild(familyID: second, childID: child)
+        _ = try db.addCitation(sourceID: db.saveSource(name: "Chipo's birth certificate"), ownerType: .person, ownerID: child)
+        for id in ["individualSummary", "familyGroupSheet", "narrativeRegister"] {
+            let html = try ReportGenerator.render(reportID: id, db: db, personID: husband, privatizeLiving: true)
+            XCTAssertTrue(html.contains("Farai"), id)
+            for leak in ["1999", "Mutare", "Chipo", "Rudo"] { XCTAssertFalse(html.contains(leak), "\(id) leaked \(leak)") }
+            XCTAssertTrue(try ReportGenerator.render(reportID: id, db: db, personID: husband).contains("1999"), "\(id) shows it when nothing is hidden")
+        }
     }
 
     func testBackupIsCompleteAndNeverReplacesTheOpenFile() throws {
@@ -371,7 +385,8 @@ extension DzindeCoreTests {
         <people><person handle="p1" change="0" id="I1"><gender>F</gender><name type="Birth Name"><first>Rudo</first><surname>Moyo</surname></name><eventref hlink="e1" role="Primary"/></person>
         <person handle="p2" change="0" id="I2"><gender>M</gender><name type="Birth Name"><first>Undated</first><surname>Moyo</surname></name></person>
         <person handle="p3" change="0" id="I3" priv="1"><gender>M</gender><name type="Birth Name"><first>Secret</first><surname>Moyo</surname></name><citationref hlink="c1"/></person>
-        <person handle="p4" change="0" id="I4"><gender>M</gender><name type="Birth Name"><first>Old</first><surname>Moyo</surname></name><citationref hlink="c1"/></person></people>
+        <person handle="p4" change="0" id="I4"><gender>M</gender><name type="Birth Name"><first>Old</first><surname>Moyo</surname></name><noteref hlink="n1"/><noteref hlink="n2"/><citationref hlink="c1"/></person></people>
+        <notes><note handle="n1" change="0" id="N1" priv="1" type="General"><text>Whispered story</text></note><note handle="n2" change="0" id="N2" type="General"><text>Open story</text></note></notes>
         <families><family handle="f1" change="0" id="F1"><mother hlink="p1"/><childref hlink="p2"/></family></families>
         <citations><citation handle="c1" change="0" id="C1" priv="1"><page>Hidden page</page><confidence>2</confidence><sourceref hlink="s1"/></citation></citations>
         <sources><source handle="s1" change="0" id="S1"><stitle>Letters</stitle></source></sources></database>
@@ -382,8 +397,12 @@ extension DzindeCoreTests {
         try GrampsCodec.importXMLData(Data(xml.utf8), into: db)
         XCTAssertEqual(try db.personSummary(mine)?.living, true, "An import must not change people already in the tree")
         let text = try GEDCOMCodec.export(from: db)
-        for leak in ["Rudo", "Undated", "Secret", "Hidden page", "\(year - 40)"] { XCTAssertFalse(text.contains(leak), "Leaked \(leak)") }
-        XCTAssertTrue(text.contains("Old"))
+        for leak in ["Rudo", "Undated", "Secret", "Hidden page", "Whispered", "\(year - 40)"] { XCTAssertFalse(text.contains(leak), "Leaked \(leak)") }
+        XCTAssertTrue(text.contains("Old") && text.contains("Open story"))
+        let old = try XCTUnwrap(try db.allPeople().first { $0.given == "Old" })
+        XCTAssertFalse(try db.personDetail(old.id).note.contains("Whispered"), "A private note mustn't land in a field that can't be private")
+        let whispered = try XCTUnwrap(try db.allReusableNotes().first { $0.body == "Whispered story" })
+        XCTAssertEqual(try db.people(linkedToNote: whispered.id).map(\.id), [old.id], "It's still his, as a private note")
         XCTAssertThrowsError(try GrampsCodec.importXMLData(Data("<html/>".utf8), into: db))
         XCTAssertThrowsError(try GEDCOMCodec.importText("Dear diary,\nnothing happened.", into: db))
     }
@@ -717,6 +736,27 @@ extension DzindeCoreTests {
         let id = try db.addPerson(given: "Ann", surname: "Hartwell", sex: .female)
         _ = try db.revertEdits(after: before, through: try db.undoPosition())
         XCTAssertThrowsError(try db.personDetail(id))
+    }
+
+    func testUndoIgnoresAColumnPosingAsTheRowid() throws {
+        let db = try GenealogyDatabase.create(at: tempFile("rowid.rmtree").path)
+        defer { db.close() }
+        try db.connection.execute("CREATE TABLE evil (rowid TEXT, b TEXT);")
+        try db.enableUndo()
+        let start = try db.undoPosition()
+        try db.connection.run("INSERT INTO evil VALUES ('0; CREATE TABLE pwned (a)', 'x');")
+        XCTAssertEqual(try db.undoPosition(), start, "Nothing from that table is logged")
+        // And if anything ever did get in, only one statement of an entry can run.
+        try db.connection.run("INSERT INTO temp.dz_undo (sql) VALUES ('DELETE FROM evil WHERE 0; CREATE TABLE pwned (a);');")
+        _ = try db.revertEdits(after: start, through: try db.undoPosition())
+        XCTAssertNil(try db.connection.queryOne("SELECT 1 FROM sqlite_master WHERE name='pwned';"))
+    }
+
+    func testUnpackingStopsAtItsLimit() throws {
+        let packed = GrampsCodec.gzip(Data(count: 5_000_000))
+        XCTAssertLessThan(packed.count, 50_000)
+        XCTAssertEqual(GrampsCodec.inflated(packed, windowBits: 16 + 15, limit: 5_000_000)?.count, 5_000_000)
+        XCTAssertNil(GrampsCodec.inflated(packed, windowBits: 16 + 15, limit: 4_999_999))
     }
 
     func testUserGuideLinksAndSearch() throws {

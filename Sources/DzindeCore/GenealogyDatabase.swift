@@ -547,7 +547,7 @@ public final class GenealogyDatabase: @unchecked Sendable {
         }
     }
 
-    public func allPeople(search: String = "", includeAlternateNames: Bool = false, limit: Int = 50000) throws -> [PersonSummary] {
+    public func allPeople(search: String = "", includeAlternateNames: Bool = false, limit: Int = -1) throws -> [PersonSummary] {
         let s = try settings()
         let colorCol = s.activeColorSet == 0 ? "Color" : "Color\(s.activeColorSet)"
         var clauses: [String] = []
