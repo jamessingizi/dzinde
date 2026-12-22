@@ -420,6 +420,63 @@ extension DzindeCoreTests {
         XCTAssertThrowsError(try GEDCOMCodec.importText("Dear diary,\nnothing happened.", into: db))
     }
 
+    func testReportsLeaveOutPrivateRecords() throws {
+        let db = try GenealogyDatabase.create(at: tempFile("reports.rmtree").path)
+        defer { db.close() }
+        try db.enableUndo()
+        func mark(_ table: String, _ key: String, _ id: Int) throws { try db.connection.run("UPDATE \(table) SET IsPrivate=1 WHERE \(key)=\(id);") }
+        let dad = try db.addPerson(given: "Farai", surname: "Dube", sex: .male, birthDate: "1801", deathDate: "1880", living: false)
+        let mum = try db.addPerson(given: "Hushmum", surname: "Hushborn", sex: .female, birthDate: "1802", living: false)
+        let gran = try db.addPerson(given: "Grannie", surname: "Moyo", sex: .female, living: false)
+        let couple = try db.linkSpouse(personID: dad, spouseID: mum)
+        try db.linkChild(familyID: db.linkSpouse(personID: gran, spouseID: 0), childID: mum)
+        let kid = try db.addPerson(given: "Chipo", surname: "Dube", sex: .female, birthDate: "1833", living: false)
+        let hushKid = try db.addPerson(given: "Hushkid", surname: "Dube", sex: .male, birthDate: "1834", living: false)
+        let fostered = try db.addPerson(given: "Hushlinked", surname: "Zulu", sex: .male, living: false)
+        try db.linkChild(familyID: couple, childID: kid)
+        try db.linkChild(familyID: couple, childID: hushKid)
+        try db.linkChild(familyID: couple, childID: fostered, isPrivate: true)
+        try db.addFact(ownerType: .family, ownerID: couple, factTypeID: 300, date: "1830", place: "Harare")
+        try mark("EventTable", "EventID", db.addFact(ownerType: .person, ownerID: dad, factTypeID: 29, date: "1844", place: "Hush Prison"))
+        try mark("EventTable", "EventID", db.connection.scalarInt("SELECT EventID FROM EventTable WHERE OwnerType=0 AND OwnerID=\(dad) AND EventType=2;"))
+        try mark("NameTable", "NameID", db.saveName(ownerID: dad, given: "Hushalias", surname: "Dube"))
+        let hushFamily = try db.linkSpouse(personID: dad, spouseID: db.addPerson(given: "Hushsecond", surname: "Banda", sex: .female, living: false))
+        try mark("FamilyTable", "FamilyID", hushFamily)
+        let secret = try db.saveSource(name: "Hush diary", isPrivate: true)
+        _ = try db.addCitation(sourceID: secret, ownerType: .person, ownerID: dad)
+        _ = try db.addCitation(sourceID: db.saveSource(name: "Parish register"), ownerType: .person, ownerID: dad)
+        _ = try db.addCitation(sourceID: db.saveSource(name: "Census"), ownerType: .person, ownerID: dad, citationName: "Hush page", fields: ["Page": "Hush page"], isPrivate: true)
+        let note = try db.saveReusableNote(title: "n", body: "Hush story", isPrivate: true)
+        try db.linkReusableNote(noteID: note, ownerType: .person, ownerID: dad)
+        try db.connection.run("UPDATE PersonTable SET Note='Open story\n\nHush story' WHERE PersonID=\(dad);")
+        for p in [mum, hushKid] { try db.updatePerson(p, isPrivate: true) }
+
+        for report in ReportGenerator.catalog {
+            for person in report.requiresPerson ? [dad, kid, fostered] : [dad] where !(person == fostered) || report.id == "ahnentafel" {
+                let html = try ReportGenerator.render(reportID: report.id, db: db, personID: person, excludePrivate: true).replacingOccurrences(of: "Hushlinked", with: person == fostered ? "" : "Hushlinked")
+                    .replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression) // chart coordinates
+                if report.requiresPerson { XCTAssertFalse(html.contains("Grannie"), "\(report.id) goes on past a private mother") }
+                for leak in ["Hush", "hush", "1844", "1880", "1834", person == fostered ? "Farai" : "1802"] { XCTAssertFalse(html.contains(leak), "\(report.id) for \(person) leaked \(leak)") }
+            }
+            if report.requiresPerson {
+                let html = try ReportGenerator.render(reportID: report.id, db: db, personID: mum, excludePrivate: true)
+                XCTAssertTrue(html.contains("marked private")); XCTAssertFalse(html.contains("Hush"), report.id)
+            }
+        }
+        let open = try ReportGenerator.render(reportID: "individualSummary", db: db, personID: dad, excludePrivate: true)
+        for kept in ["Farai", "1801", "Chipo", "Open story", "Parish register", "1830"] { XCTAssertTrue(open.contains(kept), "Lost \(kept)") }
+        XCTAssertFalse(open.contains("were married"), "Only one of them is named")
+        let all = try ReportGenerator.render(reportID: "individualSummary", db: db, personID: dad)
+        for shown in ["Hushmum", "Hushkid", "Hushsecond", "1844", "Hush diary", "Hush story"] { XCTAssertTrue(all.contains(shown), "The option is off, but \(shown) is missing") }
+
+        // The app's own connection never saw the filter, and undo still works.
+        XCTAssertEqual(try db.personSummary(mum)?.given, "Hushmum")
+        let start = try db.undoPosition()
+        try db.updatePerson(mum, isPrivate: false)
+        _ = try db.revertEdits(after: start, through: db.undoPosition())
+        XCTAssertEqual(try db.personSummary(mum)?.isPrivate, true)
+    }
+
     func testPrivateGrampsRecordsWithNoFlagHereBecomePrivateNotes() throws {
         let person = { (h: String, extra: String) in "<person handle=\"\(h)\" id=\"\(h)\"><gender>M</gender><name type=\"Birth Name\"><first>\(h)</first><surname>Moyo</surname></name><eventref hlink=\"e1\" role=\"Primary\"/>\(extra)</person>" }
         let xml = """

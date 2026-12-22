@@ -234,7 +234,7 @@ public struct PersonSummary: Identifiable, Sendable, Hashable, Codable {
     }
 
     public func publicName(privatize: Bool) -> String {
-        privatize && living ? "Living \(surname)".trimmingCharacters(in: .whitespaces) : name
+        privatize && living ? "Living \(surname)".trimmingCharacters(in: .whitespaces) : name.isEmpty ? "Unknown" : name
     }
 
     public func publicLifespan(privatize: Bool) -> String {

@@ -15,9 +15,21 @@ public enum ReportGenerator {
         ReportDefinition(id: "problemAudit", category: "Analysis", title: "Possible Problems", description: "Dates and ages worth checking.", symbol: "checkmark.shield", requiresPerson: false),
     ]
 
-    public static func render(reportID: String, db: GenealogyDatabase, personID: Int?, generations: Int = 5, privatizeLiving: Bool = false) throws -> String {
+    public static func render(reportID: String, db: GenealogyDatabase, personID: Int?, generations: Int = 5, privatizeLiving: Bool = false, excludePrivate: Bool = false) throws -> String {
+        guard excludePrivate else { return try render(reportID, db, personID, generations, privatizeLiving) }
+        let shown = try db.withoutPrivateRecords()
+        defer { shown.close() }
+        return try render(reportID, shown, personID, generations, privatizeLiving)
+    }
+
+    private static func render(_ reportID: String, _ db: GenealogyDatabase, _ personID: Int?, _ generations: Int, _ privatizeLiving: Bool) throws -> String {
         let s = try db.settings()
         let pid = try personID ?? (s.rootPersonId > 0 ? s.rootPersonId : db.allPeople(limit: 1).first?.id ?? 0)
+        if let report = catalog.first(where: { $0.id == reportID }), report.requiresPerson,
+           try db.connection.queryOne("SELECT 1 FROM PersonTable WHERE PersonID=?;", [.int(Int64(pid))]) == nil,
+           try db.connection.queryOne("SELECT 1 FROM main.PersonTable WHERE PersonID=?;", [.int(Int64(pid))]) != nil {
+            return wrapHTML(title: report.title, preparer: s.preparer.name, fileName: db.fileName, body: "<p><em>This person is marked private, so they're left out.</em></p>")
+        }
         let body: String
         let title: String
 
@@ -156,8 +168,9 @@ public enum ReportGenerator {
         }
         html += "</div></div>"
 
-        if !d.note.isEmpty {
-            html += "<h2>Biographical Notes</h2><p>\(esc(d.note).replacingOccurrences(of: "\n", with: "<br>"))</p>"
+        let note = (try? db.withoutPrivateNotes(d.note, personID: d.summary.id)) ?? ""
+        if !note.isEmpty {
+            html += "<h2>Biographical Notes</h2><p>\(esc(note).replacingOccurrences(of: "\n", with: "<br>"))</p>"
         }
         let allCites = d.citations + (d.facts.flatMap { (try? db.citationsFor(ownerType: .event, ownerID: $0.id)) ?? [] })
         if !allCites.isEmpty {
@@ -183,7 +196,7 @@ public enum ReportGenerator {
             return """
             <div class="box">
               <h3>\(title)</h3>
-              <p style="font-family:'New York',Georgia,serif;font-size:17px;margin:4px 0 8px;"><strong>\(esc(p.name))</strong></p>
+              <p style="font-family:'New York',Georgia,serif;font-size:17px;margin:4px 0 8px;"><strong>\(esc(p.publicName(privatize: privatizeLiving)))</strong></p>
               <div class="meta">Born: \(esc(p.birth?.date ?? "—")) \(esc(p.birth?.place ?? ""))</div>
               <div class="meta">Died: \(esc(p.death?.date ?? "—")) \(esc(p.death?.place ?? ""))</div>
             </div>
@@ -196,7 +209,7 @@ public enum ReportGenerator {
         html += "<h2>Children (\(fam.children.count))</h2><table><thead><tr><th>#</th><th>Name</th><th>Sex</th><th>Born</th><th>Died</th></tr></thead><tbody>"
         for (idx, c) in fam.children.enumerated() {
             let hide = privatizeLiving && c.person.living
-            html += "<tr><td>\(idx + 1)</td><td><strong>\(esc(hide ? "Living \(c.person.surname)" : c.person.name))</strong></td><td>\(esc(c.person.sex.label))</td><td>\(esc(hide ? "" : (c.person.birth?.date ?? "")))</td><td>\(esc(hide ? "" : (c.person.death?.date ?? "")))</td></tr>"
+            html += "<tr><td>\(idx + 1)</td><td><strong>\(esc(c.person.publicName(privatize: privatizeLiving)))</strong></td><td>\(esc(c.person.sex.label))</td><td>\(esc(hide ? "" : (c.person.birth?.date ?? "")))</td><td>\(esc(hide ? "" : (c.person.death?.date ?? "")))</td></tr>"
         }
         html += "</tbody></table>"
         return html
@@ -230,7 +243,7 @@ public enum ReportGenerator {
         func walk(_ node: DescendantNode, gen: Int, number: String) {
             let p = node.person
             let hide = privatizeLiving && p.living
-            let displayName = hide ? "Living \(p.surname)" : p.name
+            let displayName = p.publicName(privatize: privatizeLiving)
             html += "<div style=\"margin-left:\((gen - 1) * 20)px;margin-bottom:12px;\">"
             html += "<p><strong>\(esc(number)). \(esc(displayName))</strong> \(hide ? "" : citeBadge(p.id)) <span class=\"meta\">\(esc(hide ? "" : p.lifespanText))</span>"
             if !hide, let detail = try? db.personDetail(p.id, hidingLiving: privatizeLiving), !detail.narrativeSummary.isEmpty {
@@ -239,7 +252,7 @@ public enum ReportGenerator {
             html += "</p>"
             for fam in node.families {
                 if let sp = fam.spouse {
-                    let spName = (privatizeLiving && sp.living) ? "Living \(sp.surname)" : sp.name
+                    let spName = sp.publicName(privatize: privatizeLiving)
                     html += "<p class=\"meta\">Married <strong>\(esc(spName))</strong>\(fam.marriageDate.isEmpty || hide || (privatizeLiving && sp.living) ? "" : " on \(esc(fam.marriageDate))")</p>"
                 }
                 for (idx, child) in fam.children.enumerated() {
@@ -273,7 +286,7 @@ public enum ReportGenerator {
             html += "<div class=\"gen-head\">Generation \(g + 1)</div>"
             for (ahn, p) in members {
                 let hide = privatizeLiving && p.living
-                html += "<p><strong>\(ahn). \(esc(hide ? "Living \(p.surname)" : p.name))</strong> <span class=\"meta\">\(esc(hide ? "" : p.lifespanText))</span>"
+                html += "<p><strong>\(ahn). \(esc(p.publicName(privatize: privatizeLiving)))</strong> <span class=\"meta\">\(esc(hide ? "" : p.lifespanText))</span>"
                 if !hide, let b = p.birth {
                     html += " · Born \(esc([b.date, b.place].filter { !$0.isEmpty }.joined(separator: ", ")))"
                 }
@@ -371,7 +384,9 @@ public enum ReportGenerator {
 
     private static func renderPlaceGazetteer(_ db: GenealogyDatabase) throws -> String {
         let esc = TemplateEngine.escapeHTML
-        let places = try db.allPlaces()
+        // Places have no private mark, so one that only private events use is left out with them.
+        let used = Set(try db.connection.query("SELECT PlaceID AS ID FROM main.EventTable UNION SELECT SiteID FROM main.EventTable;").map { $0.int("ID") })
+        let places = try db.allPlaces().filter { $0.usageCount > 0 || !used.contains($0.id) }
         var html = "<table><thead><tr><th>Place</th><th>Category</th><th>Coordinates</th><th>Events</th></tr></thead><tbody>"
         for p in places {
             let coords = p.hasCoordinates ? String(format: "%.4f, %.4f", p.latitude, p.longitude) : "—"
@@ -443,5 +458,57 @@ public enum ReportGenerator {
         }
         html += "</tbody></table>"
         return html
+    }
+}
+
+extension GenealogyDatabase {
+    /// The same file through a connection of its own, where private records don't exist: temporary views, which SQLite
+    /// looks up before the file's tables, hide them and what belongs to them. The caller closes it. It's a separate
+    /// connection because background exports use the app's own. Only for reading.
+    func withoutPrivateRecords() throws -> GenealogyDatabase {
+        let db = try GenealogyDatabase.open(at: path)
+        func open(_ table: String, _ alias: String = "t") throws -> String {
+            try db.connection.tableColumns(table).contains("IsPrivate") ? "IFNULL(\(alias).IsPrivate, 0) = 0" : "1"
+        }
+        /// True unless the row `id` of `table` is private. Rows that point nowhere stay as they are.
+        func unhidden(_ table: String, _ key: String, _ id: String) throws -> String {
+            "NOT EXISTS (SELECT 1 FROM main.\(table) x WHERE x.\(key) = \(id) AND NOT (\(try open(table, "x"))))"
+        }
+        func view(_ table: String, replacing: [String: String] = [:], where conditions: String...) throws {
+            let columns = replacing.isEmpty ? "*" : try db.connection.tableColumns(table).sorted().map { c in
+                let quoted = "\"" + c.replacingOccurrences(of: "\"", with: "\"\"") + "\""
+                return replacing[c].map { "\($0) AS \(quoted)" } ?? "t.\(quoted)"
+            }.joined(separator: ", ")
+            try db.connection.run("CREATE TEMP VIEW \(table) AS SELECT \(columns) FROM main.\(table) t WHERE \(([try open(table)] + conditions).joined(separator: " AND "));")
+        }
+        do {
+            // The years saved with a name would otherwise give away a private birth or death.
+            func year(_ column: String, _ types: String) throws -> String {
+                "CASE WHEN EXISTS (SELECT 1 FROM main.EventTable e WHERE e.OwnerID = t.OwnerID AND e.OwnerType = 0 AND e.EventType IN (\(types)) AND NOT (\(try open("EventTable", "e")))) THEN 0 ELSE t.\(column) END"
+            }
+            let privateLink = "SELECT 1 FROM main.ChildTable c WHERE c.ChildID = t.PersonID AND c.FamilyID = t.ParentID AND NOT (\(try open("ChildTable", "c")))"
+            try view("PersonTable", replacing: ["ParentID": "CASE WHEN EXISTS (\(privateLink)) THEN 0 ELSE t.ParentID END"])
+            try view("NameTable", replacing: ["BirthYear": year("BirthYear", "1, 3, 7"), "DeathYear": year("DeathYear", "2, 4, 5")], where: unhidden("PersonTable", "PersonID", "t.OwnerID"))
+            try view("FamilyTable")
+            try view("ChildTable", where: unhidden("PersonTable", "PersonID", "t.ChildID"), unhidden("FamilyTable", "FamilyID", "t.FamilyID"))
+            try view("EventTable", where: "(t.OwnerType <> 0 OR \(unhidden("PersonTable", "PersonID", "t.OwnerID")))", "(t.OwnerType <> 1 OR \(unhidden("FamilyTable", "FamilyID", "t.OwnerID")))")
+            try view("SourceTable")
+            try view("CitationTable", where: unhidden("SourceTable", "SourceID", "t.SourceID"))
+            try view("CitationLinkTable", where: "(t.OwnerType <> 2 OR EXISTS (SELECT 1 FROM temp.EventTable e WHERE e.EventID = t.OwnerID))")
+            try view("DzindeNoteTable")
+            return db
+        } catch {
+            db.close()
+            throw error
+        }
+    }
+
+    /// On a connection from `withoutPrivateRecords`, takes out private notes that an older Gramps import also copied into the person's own note.
+    func withoutPrivateNotes(_ text: String, personID: Int) throws -> String {
+        let hidden = try connection.query("""
+            SELECT n.Body FROM main.DzindeNoteTable n JOIN main.DzindeNoteLinkTable l ON l.NoteID = n.NoteID
+            WHERE l.OwnerType = 0 AND l.OwnerID = ? AND n.Body <> '' AND n.NoteID NOT IN (SELECT NoteID FROM DzindeNoteTable);
+            """, [.int(Int64(personID))])
+        return hidden.reduce(text) { $0.replacingOccurrences(of: $1.string("Body"), with: "") }.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

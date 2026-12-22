@@ -1342,8 +1342,9 @@ public final class GenealogyDatabase: @unchecked Sendable {
         return TemplateEngine.render(template) { name, mod in
             switch name.lowercased() {
             case "#couple":
-                if let fam, fam.int("FatherID") > 0 && fam.int("MotherID") > 0 { return "1" }
-                return ""
+                // Both need a name to show: one of them may be private and left out of a report.
+                guard let fam else { return "" }
+                return ["FatherID", "MotherID"].allSatisfy { fam.int($0) > 0 && (try? primaryNameRow(for: fam.int($0))) != nil } ? "1" : ""
             case "person":
                 if let fam, mod.isEmpty { return firstMention ? coupleNameStr(fam) : "They" }
                 return personRef(subj, mod: mod, first: firstMention)

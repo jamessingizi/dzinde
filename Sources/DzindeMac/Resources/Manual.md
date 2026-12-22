@@ -143,7 +143,7 @@ Dzinde marks each person as living or not. Living people's details can be hidden
 
 - **Change one person:** on the **More** tab, turn **Living** on or off.
 - **Update everyone at once:** in **Tools › File Maintenance**, use **Update who is living**. It works from birth and death dates, assuming people have died if they were born more than 110 years ago. You can change that limit in [Settings](help:settings).
-- **Keep a person or fact private:** turn on **Private: leave out of exports**. Private records are left out of GEDCOM files when you choose to.
+- **Keep a person or fact private:** turn on **Private: leave out of exports**. Private records are left out of reports and GEDCOM files unless you turn off **Leave out private records**.
 
 Reports and exports have a **Hide living people's details** option, which is on by default. Living people then appear as “Living” with their surname only.
 
@@ -396,7 +396,7 @@ Writes out everything known about the selected person as plain text. Click **Cop
 
 1. Choose a report on the left.
 2. For reports about one person, click **Choose a person…** (it starts with the selected person). Some reports let you choose how many **Generations**.
-3. Leave **Hide living people's details** on if you'll share the report.
+3. Leave **Hide living people's details** and **Leave out private records** on if you'll share the report.
 4. Click **Print…** (⌘P), or **Save › Save as PDF…** or **Save as Web Page**.
 
 Your name from [Settings](help:settings) appears on reports.

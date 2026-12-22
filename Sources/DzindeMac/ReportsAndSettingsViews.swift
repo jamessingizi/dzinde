@@ -11,6 +11,7 @@ struct ReportsPublishView: View {
     @State private var reportID: String? = "individualSummary"
     @State private var generations = 4
     @State private var hideLiving = true
+    @State private var hidePrivate = true
     @State private var preview = ReportPreview()
 
     private static let generationReports: Set<String> = ["narrativeRegister", "ahnentafel", "pedigreeSVG", "fanChartSVG"]
@@ -22,7 +23,7 @@ struct ReportsPublishView: View {
         Result {
             guard let db = state.db, let report, !report.requiresPerson || state.selectedPersonID > 0 else { return "" }
             return try ReportGenerator.render(reportID: report.id, db: db, personID: state.selectedPersonID > 0 ? state.selectedPersonID : nil,
-                                              generations: generations, privatizeLiving: hideLiving)
+                                              generations: generations, privatizeLiving: hideLiving, excludePrivate: hidePrivate)
         }
     }
 
@@ -70,20 +71,32 @@ struct ReportsPublishView: View {
     }
 
     private var options: some View {
-        HStack(spacing: 18) {
-            if report?.requiresPerson == true {
-                PersonPicker(prompt: "Choose a person…", personID: Binding(get: { state.selectedPersonID }, set: { state.selectPerson($0) }))
+        ViewThatFits(in: .horizontal) { // one row, or stacked when the window is narrow
+            HStack(spacing: 18) { subject; privacy }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 18) { subject }
+                privacy
             }
-            if Self.generationReports.contains(reportID ?? "") {
-                Picker("Generations", selection: $generations) { ForEach(2...6, id: \.self) { Text("\($0)").tag($0) } }.fixedSize()
-            }
-            if Self.livingReports.contains(reportID ?? "") {
-                Toggle("Hide living people's details", isOn: $hideLiving)
-            }
-            Spacer()
         }
         .padding(.horizontal, 16)
-        .frame(height: 46)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+    }
+
+    @ViewBuilder private var subject: some View {
+        if report?.requiresPerson == true {
+            PersonPicker(prompt: "Choose a person…", personID: Binding(get: { state.selectedPersonID }, set: { state.selectPerson($0) }))
+        }
+        if Self.generationReports.contains(reportID ?? "") {
+            Picker("Generations", selection: $generations) { ForEach(2...6, id: \.self) { Text("\($0)").tag($0) } }.fixedSize()
+        }
+    }
+
+    @ViewBuilder private var privacy: some View {
+        if Self.livingReports.contains(reportID ?? "") {
+            Toggle("Hide living people's details", isOn: $hideLiving)
+        }
+        Toggle("Leave out private records", isOn: $hidePrivate)
     }
 
     private func save(as type: UTType) {
