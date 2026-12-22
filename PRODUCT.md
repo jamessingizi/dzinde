@@ -44,7 +44,7 @@ This is the intended scope. [FEATURES.md](FEATURES.md) says what the app does to
 ## Brand Commitments
 
 - **Name:** Dzinde ("main root" in Shona).
-- **Existing Mark:** [packaging/icon.png](packaging/icon.png) — deep forest-green rounded icon featuring a clean white stylized branching root/tree silhouette.
+- **Mark:** [packaging/icon.svg](packaging/icon.svg) (drawn to `packaging/icon.png` and the app's `icon.png`) — a parchment letter D on forest green, with a main root cut into it.
 - **Anti-Reference:** Explicitly rejects legacy 1990s/2000s genealogy UI clutter (dense modal cascades, nested toolbars, cramped gray forms, non-native webview chrome) as seen in version 1 and incumbent desktop tools.
 
 ## Evidence on Hand

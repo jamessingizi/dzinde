@@ -81,17 +81,18 @@ public struct MainWorkspaceView: View {
             sidebar
                 .navigationSplitViewColumnWidth(min: 205, ideal: 224, max: 260)
         } detail: {
-            detailContent
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(DzindeTheme.canvas)
-                .inspector(isPresented: Binding(
-                    get: { state.inspectorVisible && state.selectedSection.showsPersonInspector },
-                    // SwiftUI also reports "closed" when a section without an inspector appears. That isn't the user's choice.
-                    set: { if state.selectedSection.showsPersonInspector { state.inspectorVisible = $0 } }
-                )) {
+            // Not `.inspector`: it slides shut when a section has no inspector, and moving on before that ends crashes AppKit
+            // ("no common ancestor", macOS 27). A plain split pane just comes and goes.
+            HSplitView {
+                detailContent
+                    .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+                    .background(DzindeTheme.canvas)
+                    .layoutPriority(1)
+                if state.inspectorVisible && state.selectedSection.showsPersonInspector {
                     PersonInspectorView()
-                        .inspectorColumnWidth(min: 310, ideal: 356, max: 440)
+                        .frame(minWidth: 310, maxWidth: 376, maxHeight: .infinity)
                 }
+            }
         }
         .navigationTitle(windowTitle)
         .navigationSubtitle(((state.db?.fileName ?? "") as NSString).deletingPathExtension)
